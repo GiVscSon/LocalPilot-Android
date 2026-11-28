@@ -33,8 +33,10 @@ public final class HarnessDashboardActivity extends Activity {
  private static final int BG=0xff0a1422,CARD=0xff132237,BORDER=0xff304862;
  private static final int TEXT=0xffedf4ff,MUTED=0xffa7b8cf,ACCENT=0xff87b6ff;
  private static final String[] TABS={
-   "Обзор","Окружения","Модели","Консоли","Эпизоды","Обучение","GPU и STOP"};
- private LinearLayout content;
+   "Обзор","Окружения","Микрокосм","Модели","Консоли","Эпизоды","Обучение","GPU и STOP"};
+ private LinearLayout content,rootScreen;
+ private ScrollView dashboardScroll;
+ private BioLabPanel bioLab;
  private String tab="Обзор";
  private boolean destroyed;
  private volatile boolean trainingBusy;
@@ -53,7 +55,7 @@ public final class HarnessDashboardActivity extends Activity {
   if(!BuildConfig.UNIFIED_MODELLAB){finish();return;}
   getWindow().setStatusBarColor(BG);
   getWindow().setNavigationBarColor(BG);
-  LinearLayout screen=new LinearLayout(this);
+  LinearLayout screen=new LinearLayout(this);rootScreen=screen;
   screen.setOrientation(LinearLayout.VERTICAL);
   screen.setBackgroundColor(BG);
   screen.setPadding(dp(12),dp(18),dp(12),dp(6));
@@ -76,7 +78,7 @@ public final class HarnessDashboardActivity extends Activity {
   screen.addView(tabs);
   notice=label("",12,MUTED,false);
   screen.addView(notice);
-  ScrollView scroll=new ScrollView(this);
+  ScrollView scroll=new ScrollView(this);dashboardScroll=scroll;
   content=new LinearLayout(this);
   content.setOrientation(LinearLayout.VERTICAL);
   content.setPadding(dp(2),dp(8),dp(2),dp(18));
@@ -131,6 +133,17 @@ public final class HarnessDashboardActivity extends Activity {
  private void info(String text){notice.setText(text);}
  private void render(){
   if(destroyed||content==null)return;
+  if("Микрокосм".equals(tab)){
+   dashboardScroll.setVisibility(View.GONE);
+   info("Оригинальный Микрокосм · локальная симуляция · STOP доступен сверху");
+   if(bioLab==null){
+    bioLab=new BioLabPanel(this,trainingWorker);
+    rootScreen.addView(bioLab,new LinearLayout.LayoutParams(-1,0,1));
+   }
+   bioLab.setVisibility(View.VISIBLE);bioLab.resumeView();return;
+  }
+  if(bioLab!=null){bioLab.pauseSimulation();bioLab.setVisibility(View.GONE);}
+  dashboardScroll.setVisibility(View.VISIBLE);
   content.removeAllViews();
   info("Только локальные подтверждённые данные. Нет фиктивных наград или обучения GGUF.");
   try{
@@ -523,6 +536,7 @@ public final class HarnessDashboardActivity extends Activity {
   stop.addView(button("STOP · NES и установленные Android-игры",this::stopWorkspace));
  }
  private void stopWorkspace(){
+   if(bioLab!=null)bioLab.stopSimulation();
    // Stop the actual Accessibility/MediaProjection owner before returning to NES.
    PilotService androidPilot=PilotService.instance;
    if(androidPilot!=null)androidPilot.stopFromHarness();
@@ -611,6 +625,7 @@ public final class HarnessDashboardActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==BioLabPanel.PICK_WEIGHTS){if(bioLab!=null)bioLab.fileResult(result,data);return;}
   if(request!=EXPORT_NES_EXPERIENCE)return;
   final String name=pendingExport;pendingExport=null;
   if(result!=RESULT_OK||data==null||data.getData()==null||name==null){
@@ -643,5 +658,6 @@ public final class HarnessDashboardActivity extends Activity {
   super.onSaveInstanceState(out);if(pendingExport!=null)out.putString("nesArchiveExport",pendingExport);
  }
  @Override protected void onResume(){super.onResume();render();}
- @Override protected void onDestroy(){destroyed=true;trainingWorker.shutdown();super.onDestroy();}
+ @Override protected void onPause(){if(bioLab!=null)bioLab.pauseSimulation();super.onPause();}
+ @Override protected void onDestroy(){destroyed=true;if(bioLab!=null)bioLab.close();trainingWorker.shutdown();super.onDestroy();}
 }

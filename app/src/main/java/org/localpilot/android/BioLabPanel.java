@@ -1,0 +1,172 @@
+package org.localpilot.android;
+
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.util.Base64;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+
+/** Offline, read-only view of the existing Microcosm experiment.
+ * No Javascript bridge, no network, no Android/NES input or trainer.
+ * The original LPS2 parser validates shape and all floats before activation.
+ */
+final class BioLabPanel extends LinearLayout {
+ static final int PICK_WEIGHTS=6036;
+ private static final String ASSET="file:///android_asset/biolab/microcosm.html";
+ private static final int POLICY_BYTES=35120;
+ private final Activity host;
+ private final ExecutorService worker;
+ private final WebView web;
+ private final TextView status;
+ private final Button active;
+ private ValueCallback<Uri[]> chooser;
+ private boolean ready,closed;
+ private long revision;
+
+ BioLabPanel(Activity host,ExecutorService worker){
+  super(host);this.host=host;this.worker=worker;
+  setOrientation(VERTICAL);
+  status=new TextView(host);status.setTextColor(Color.WHITE);
+  status.setText("Микрокосм · офлайн · симуляция, не PPO-обучение. STOP останавливает мир.");
+  addView(status,new LayoutParams(-1,-2));
+  active=new Button(host);active.setAllCaps(false);
+  active.setText("Загрузить активные веса LocalPilot (LPS2)");
+  active.setEnabled(false);active.setOnClickListener(v->importActive());
+  addView(active,new LayoutParams(-1,-2));
+
+  web=new WebView(host);web.setBackgroundColor(0xff10101b);
+  WebSettings settings=web.getSettings();
+  settings.setJavaScriptEnabled(true);
+  settings.setBlockNetworkLoads(true);
+  settings.setAllowFileAccess(false);
+  settings.setAllowContentAccess(false);
+  settings.setAllowFileAccessFromFileURLs(false);
+  settings.setAllowUniversalAccessFromFileURLs(false);
+  settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  settings.setJavaScriptCanOpenWindowsAutomatically(false);
+  settings.setSupportMultipleWindows(false);
+  settings.setDomStorageEnabled(false);
+  web.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
+    if(ASSET.equals(request.getUrl().toString()))return null;
+    return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",
+      java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+   }
+   @Override public void onPageFinished(WebView v,String url){
+    if(closed||!ASSET.equals(url))return;
+    // A rendered document alone is not proof of world initialization.
+    v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
+     if(closed)return;
+     ready="true".equals(result);active.setEnabled(ready);
+     if(!ready)status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
+    });
+   }
+  });
+  web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,
+      FileChooserParams params){
+    if(closed||!ready||chooser!=null){callback.onReceiveValue(null);return true;}
+    chooser=callback;++revision;
+    Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+      .addCategory(Intent.CATEGORY_OPENABLE);
+    try{host.startActivityForResult(pick,PICK_WEIGHTS);}
+    catch(RuntimeException missing){
+     cancelChooser();status.setText("Не удалось открыть выбор файла.");
+    }
+    return true;
+   }
+  });
+  addView(web,new LayoutParams(-1,0,1));
+  web.loadUrl(ASSET);
+ }
+
+ private void cancelChooser(){
+  ValueCallback<Uri[]> callback=chooser;chooser=null;
+  if(callback!=null)callback.onReceiveValue(null);
+ }
+
+ void fileResult(int result,Intent data){
+  // Never grant the page a content:// or file:// URI. The native host reads
+  // exactly one user-chosen checkpoint and transfers only bounded bytes.
+  if(chooser==null)return;
+  cancelChooser();
+  if(closed||result!=Activity.RESULT_OK||data==null||data.getData()==null)return;
+  Uri uri=data.getData();
+  if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())){
+   status.setText("Требуется файл из системного выбора документов.");return;
+  }
+  load("Выбранные веса LPS2",()->host.getContentResolver().openInputStream(uri));
+ }
+
+ private void importActive(){
+  File file=new File(host.getFilesDir(),
+    "localpilot_vault/models/active/student-homebrew-v1.weights.bin");
+  load("Активные веса LocalPilot · эксперимент",()->new FileInputStream(file));
+ }
+
+ private interface Source {InputStream open() throws IOException;}
+
+ private void load(String name,Source source){
+  if(closed||!ready)return;
+  long ticket=++revision;
+  status.setText("Читаю копию LPS2. Активные веса NES не изменяются.");
+  worker.execute(()->{
+   String encoded=null,error=null;
+   try(InputStream in=source.open()){
+    if(in==null)throw new IOException("missing stream");
+    byte[] bytes=new byte[POLICY_BYTES];
+    int total=0;
+    while(total<bytes.length){
+     int n=in.read(bytes,total,bytes.length-total);
+     if(n<=0)throw new IOException("short file");total+=n;
+    }
+    if(in.read()!=-1)throw new IOException("oversize file");
+    encoded=Base64.encodeToString(bytes,Base64.NO_WRAP);
+   }catch(IOException|RuntimeException invalid){error="Нет доступного LPS2 с шестью действиями и точным размером.";}
+   final String payload=encoded,problem=error;
+   host.runOnUiThread(()->{
+    if(closed||ticket!=revision||!ready)return;
+    if(problem!=null){status.setText(problem);return;}
+    // JSON quoting prevents a file name or payload becoming executable source.
+    String script="document.dispatchEvent(new CustomEvent('localpilot-import',{detail:{name:"
+      +JSONObject.quote(name)+",data:"+JSONObject.quote(payload)+"}}));";
+    web.evaluateJavascript(script,null);
+    status.setText("Копия передана в Микрокосм; результат проверки показан в симуляции. Перенос навыка не доказан.");
+   });
+  });
+ }
+
+ void pauseSimulation(){
+  if(closed)return;
+  // Do not touch the timers of NES or other WebViews in the process.
+  if(ready)web.evaluateJavascript("document.dispatchEvent(new Event('localpilot-stop'));",null);
+  web.onPause();
+ }
+ void resumeView(){if(!closed)web.onResume();}
+ void stopSimulation(){++revision;cancelChooser();pauseSimulation();}
+ void close(){
+  if(closed)return;
+  ++revision;closed=true;cancelChooser();
+  web.stopLoading();removeView(web);web.destroy();
+ }
+}
