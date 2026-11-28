@@ -68,6 +68,41 @@ for(const seed of ['alpha','beta','gamma','delta']){
   assert.deepEqual([...stages].sort(),[0,1,2]);
   assert.ok(a.mutations>0);
 }
+
+const config={food:.52,stress:.26,mutation:.55};
+for(const seed of ['checkpoint-alpha','checkpoint-beta']){
+  const original=new World(seededRandom(seed));
+  for(let i=0;i<100;i++)original.step(config);
+  original.brush('food',50,35);
+  original.brush('stress',52,36);
+  const serialized=JSON.stringify(original.exportState());
+  const saved=JSON.parse(serialized);
+  const restored=World.fromState(saved);
+  assert.equal(JSON.stringify(restored.exportState()),serialized);
+  for(let i=0;i<1000;i++){
+    if(i===200){original.brush('clear',52,36);restored.brush('clear',52,36);}
+    original.step(config);restored.step(config);
+  }
+  assert.equal(JSON.stringify(original.exportState()),JSON.stringify(restored.exportState()));
+  assert.throws(()=>World.fromState({...saved,rngState:1.5}));
+  assert.throws(()=>World.fromState({...saved,food:[NaN]}));
+  assert.throws(()=>World.fromState({...saved,policy:'A'.repeat(saved.policy.length)}));
+  assert.throws(()=>World.fromState({...saved,engineVersion:2}));
+  assert.throws(()=>World.fromState({...saved,cells:Array(saved.cells.length)}));
+  const invalid=JSON.parse(serialized);
+  invalid.cells[invalid.cells.findIndex(Boolean)].offsets[0]=4;
+  assert.throws(()=>World.fromState(invalid));
+  assert.equal(JSON.stringify(saved),serialized);
+}
+// A non-default but structurally valid policy must also be carried exactly.
+const altered=Buffer.from(bytes);
+altered.writeFloatBE(.125,20);
+const custom=new World(seededRandom('custom-policy'),parsePolicy(altered));
+assert.equal(custom.exportState().policy,altered.toString('base64'));
+assert.equal(World.fromState(custom.exportState()).exportState().policy,altered.toString('base64'));
+assert.throws(()=>new World().exportState());
+console.log('BIOLAB_STATE_PASS: two 1000-tick continuations, malformed rejection, policy provenance');
+
 console.log('BIOLAB_HOST_PASS: deterministic worlds, stages, real inference, strict LPS2');
 """
         subprocess.run(["node", "-e", js, str(ASSET)], check=True, timeout=120)
