@@ -74,8 +74,12 @@ final class BioLabPanel extends LinearLayout {
    }
    @Override public void onPageFinished(WebView v,String url){
     if(closed||!ASSET.equals(url))return;
-    // A rendered document is not a proof of model execution.
-    ready=true;active.setEnabled(true);
+    // A rendered document alone is not proof of world initialization.
+    v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
+     if(closed)return;
+     ready="true".equals(result);active.setEnabled(ready);
+     if(!ready)status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
+    });
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
