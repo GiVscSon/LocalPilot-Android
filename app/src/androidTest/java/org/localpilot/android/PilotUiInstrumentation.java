@@ -538,9 +538,30 @@ public final class PilotUiInstrumentation extends Instrumentation {
         getTargetContext().startActivity(new Intent().setClassName(fixturePackage,BubbleFixtureActivity.class.getName()).putExtra("ricochet",ricochet)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
         await(()->markerBounds("LOCALPILOT_BUBBLE_ARENA")!=null,5_000,"Independent bubble fixture did not launch");
+        // Both fixture variants must exercise first-time profile admission.
+        // Remove only the synthetic test package's selected mechanic, not user data.
+        onMain(()->{
+            String slot=service.getSharedPreferences("panel",0).getString("game_slot."+fixturePackage,"default");
+            service.getSharedPreferences("game-profiles",0).edit()
+                    .remove(VisualGameTarget.selectionKey(fixturePackage,slot)).apply();
+            return null;
+        });
+        long beforeSelection=onMain(()->((Number)field("dispatchedInputs")).longValue());
         onMain(()->{service.selectInstalledTarget(fixturePackage,ricochet?"Bubble ricochet acceptance":"Bubble acceptance");return null;});
         String profile="Шипучка · обычные шары (эксперимент)";
-        await(()->present(profile),6_000,"External bubble app did not request an explicit mechanic");
+        String required=InstalledGameRoute.explanation(InstalledGameRoute.State.PROFILE_REQUIRED);
+        await(()->onMain(()->gate().armed()&&fixturePackage.equals(field("target"))
+                &&String.valueOf(field("note")).contains(required)),12_000,
+                "External bubble app did not reach explicit profile-required state");
+        require(onMain(()->field("overlayDialog")==null
+                &&!permit().allows(gate().epoch(),SystemClock.elapsedRealtime())
+                &&!booleanField("playingGrid")
+                &&((Number)field("dispatchedInputs")).longValue()==beforeSelection),
+                "Selecting an unconfigured game opened a controller or granted input");
+        require(markerBounds("LOCALPILOT_BUBBLE_SHOTS_0")!=null,
+                "Unconfigured bubble fixture received input");
+        click("Игра");
+        await(()->present(profile),6_000,"Explicit Game control did not open the mechanic menu");
         click(profile);
         await(()->onMain(()->intField("selectedProfile")==9&&field("overlayDialog")==null),3_000,"Bubble mechanic did not commit");
         if(!onMain(()->field("picker")!=null)){
