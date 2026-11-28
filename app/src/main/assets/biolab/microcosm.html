@@ -177,6 +177,7 @@ function validateRows(weights, bias, inputs) {
   }
 }
 
+const policySource = new WeakMap();
 function parsePolicy(buffer) {
   const view = ArrayBuffer.isView(buffer)
     ? new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
@@ -263,7 +264,9 @@ function parsePolicy(buffer) {
     return lastReachable;
   }
 
-  return Object.freeze({forward, choose});
+  const policy=Object.freeze({forward, choose});
+  policySource.set(policy, new Uint8Array(view.buffer,view.byteOffset,view.byteLength).slice());
+  return policy;
 }
 
 const DEFAULT_POLICY_SHA256 = '311e5beb28724e605c6d23c43401514ffa2d5f6f1b68caad428ba3e3eb4d8419';
@@ -918,12 +921,20 @@ const adjacent=Array.from({length:size},(_,i)=>neighbors(i));
 function seededRandom(seed){
   let state=2166136261;
   for(const char of String(seed))state=Math.imul(state^char.codePointAt(0),16777619);
-  return ()=>{
+  const random=()=>{
     state=(state+0x6D2B79F5)|0;
     let mixed=Math.imul(state^(state>>>15),state|1);
     mixed^=mixed+Math.imul(mixed^(mixed>>>7),mixed|61);
     return ((mixed^(mixed>>>14))>>>0)/4294967296;
   };
+  Object.defineProperties(random,{
+    getState:{value:()=>state|0},
+    setState:{value:value=>{
+      if(!Number.isInteger(value)||value!==(value|0))throw new RangeError('Invalid RNG state');
+      state=value;
+    }}
+  });
+  return random;
 }
 
 function stageFor(organism,kinCount){
@@ -955,6 +966,56 @@ class World {
         this.cells[(cy+dy)*width+cx+dx]={family,offsets,membrane:.27,adhesion:.23,guard:.27,energy:.75+random()*.5,gen:0,stage:0,action:-1};
       }
     }
+  }
+  // A checkpoint is a tick-boundary world state, not a trained policy or UI session.
+  exportState(){
+    if(typeof this.random.getState!=='function')throw new Error('Seeded RNG required');
+    const bytes=policySource.get(this.model);
+    if(!bytes)throw new Error('Unknown policy provenance');
+    return {
+      format:'LPBIOLAB1',engineVersion:1,width,height,
+      time:this.time,mutations:this.mutations,rngState:this.random.getState(),
+      policy:btoa(String.fromCharCode(...bytes)),
+      food:Array.from(this.food),hazard:Array.from(this.hazard),
+      cells:this.cells.map(a=>a?{family:a.family,offsets:Array.from(a.offsets),
+        membrane:a.membrane,adhesion:a.adhesion,guard:a.guard,energy:a.energy,
+        gen:a.gen,stage:a.stage,action:a.action}:null)
+    };
+  }
+  static fromState(state){
+    const fail=()=>{throw new RangeError('Invalid LPBIOLAB1 checkpoint');};
+    const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+    const num=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+    const vector=(v,length,min,max)=>Array.isArray(v)&&v.length===length&&
+      Array.from(v).every(n=>num(n,min,max));
+    if(!state||state.format!=='LPBIOLAB1'||state.engineVersion!==1||
+       state.width!==width||state.height!==height||
+       !int(state.time,0,Number.MAX_SAFE_INTEGER-1)||
+       !int(state.mutations,0,Number.MAX_SAFE_INTEGER-1)||
+       !int(state.rngState,-2147483648,2147483647)||
+       typeof state.policy!=='string'||state.policy.length!==Math.ceil(POLICY_BYTES/3)*4||
+       !vector(state.food,size,0,1)||!vector(state.hazard,size,0,1)||
+       !Array.isArray(state.cells)||state.cells.length!==size)fail();
+    const bytes=Uint8Array.from(atob(state.policy),c=>c.charCodeAt(0));
+    const model=parsePolicy(bytes);
+    const cells=Array.from(state.cells,a=>{
+      if(a===null)return null;
+      if(!a||!int(a.family,0,4)||!vector(a.offsets,actions.length,-3,3)||
+         !num(a.membrane,0,1)||!num(a.adhesion,0,1)||!num(a.guard,0,1)||
+         !num(a.energy,0,2.6)||a.energy===0||!int(a.gen,0,state.time)||
+         !int(a.stage,0,2)||!int(a.action,-1,5))fail();
+      return {family:a.family,offsets:Float32Array.from(a.offsets),membrane:a.membrane,
+        adhesion:a.adhesion,guard:a.guard,energy:a.energy,gen:a.gen,stage:a.stage,action:a.action};
+    });
+    const random=seededRandom('restore');
+    const world=new World(random,model);
+    world.time=state.time;
+    world.mutations=state.mutations;
+    world.food=Float32Array.from(state.food);
+    world.hazard=Float32Array.from(state.hazard);
+    world.cells=cells;
+    random.setState(state.rngState);
+    return world;
   }
   feed(x,y){
     this.brush('food',x,y);
