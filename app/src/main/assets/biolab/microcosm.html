@@ -1437,6 +1437,7 @@ byId('defaultModel').onclick=()=>{
 resetWorld(seed);
 setTool(tool);
 setRunning(false);
+document.documentElement.dataset.biolabReady='true';
 function animate(now){
   if(running&&now-last>=95/Number(byId('speed').value)){step();last=now;}
   requestAnimationFrame(animate);
