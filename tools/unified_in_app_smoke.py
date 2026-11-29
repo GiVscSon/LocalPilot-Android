@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only-on-device UI acceptance for the ONE LocalPilot test APK.
+"""UI acceptance for the ONE LocalPilot test APK.
 
 Runs only on an isolated Android emulator, never on a physical phone.
 Does not enable Accessibility, use model weights, claim model output correctness,
@@ -332,6 +332,54 @@ def verify_nes_model_library(process: str) -> dict:
             "actualModelImport": "NOT_TESTED", "modelInference": "NOT_TESTED"}
 
 
+def microcosm_tick(xml: str) -> int | None:
+    for node in ET.fromstring(xml).iter("node"):
+        for attr in ("text", "content-desc"):
+            match = re.fullmatch(r"Такт\s+([0-9][0-9\s]*)", node.get(attr, ""))
+            if match:
+                return int("".join(match[1].split()))
+    return None
+
+
+def wait_microcosm_tick(expected: int | None = None) -> int:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        tick = microcosm_tick(dump_ui())
+        if tick is not None and (expected is None or tick == expected):
+            return tick
+        time.sleep(.4)
+    raise RuntimeError("Microcosm did not expose the expected world tick: " + str(expected))
+
+
+def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
+    """Use the shipped WebView controls, then force-stop only the emulator test app."""
+    tap_text("Микрокосм", swipes=0)
+    initial_tick = wait_microcosm_tick()
+    tap_text("Один такт симуляции")
+    saved_tick = wait_microcosm_tick(initial_tick + 1)
+    tap_text("Сохранить мир")
+    if target_bounds(dump_ui(), "Мир сохранён") is None:
+        scroll_up()
+        if target_bounds(dump_ui(), "Мир сохранён") is None:
+            raise RuntimeError("Microcosm did not report a successful save")
+
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/" + MAIN)
+    wait_activity(MAIN)
+    restarted_process = one_process()
+    if restarted_process == process:
+        raise RuntimeError("Microcosm restart did not replace the process")
+    tap_harness_and_verify()
+    tap_text("Микрокосм", swipes=0)
+    wait_microcosm_tick(saved_tick)
+    if target_bounds(dump_ui(), "Продолжить") is None:
+        scroll_up()
+        if target_bounds(dump_ui(), "Продолжить") is None:
+            raise RuntimeError("Microcosm did not show the paused control after restore")
+    return ({"name": "microcosm_world_restores_after_process_restart", "status": "PASS",
+             "savedTick": saved_tick, "restoredPaused": True}, restarted_process)
+
+
 def verify(apk: Path, output: Path) -> dict:
     if not is_emulator():
         raise RuntimeError("EMULATOR_ONLY: will not install/test on a physical phone")
@@ -356,6 +404,8 @@ def verify(apk: Path, output: Path) -> dict:
         raise RuntimeError("Native unified Harness console did not render")
     checks.append({"name": "native_harness_console_screen", "status": "PASS",
                    "boundedNavigationRetries": harness_navigation_retries})
+    microcosm, process = verify_microcosm_persistence(process)
+    checks.append(microcosm)
 
     tap_text("Окружения", swipes=0)
     workspace = dump_ui()

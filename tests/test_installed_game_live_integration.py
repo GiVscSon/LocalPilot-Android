@@ -15,6 +15,8 @@ class InstalledGameLiveIntegration(unittest.TestCase):
  def test_service_calls_actual_routing_gate_before_capturing(self):
   service=read("app/src/main/java/org/localpilot/android/PilotService.java")
   self.assertIn("InstalledGameRoute.inspect(getPackageName(),expected,target",service)
+  self.assertIn("arm(false);if(gate.armed())",service)
+  self.assertIn("if(allowInput&&automatic())permit.grantSession",service)
   self.assertIn("permit.revoke();",service)
   self.assertIn("if(automatic())startPickedProfile();",service)
   self.assertIn("if(selectedProfile<4){startVisualArcade(ArcadeProfile.values()[selectedProfile]);return;}",service)

@@ -59,6 +59,15 @@
     <div class="experiment">
       <section class="panel habitat">
         <div class="panel-head"><h2>Микромир</h2><span id="tick">Такт 0</span></div>
+        <div class="toolbar">
+          <button type="button" id="pause">Пауза</button>
+          <button type="button" id="step" aria-label="Один такт симуляции">Шаг</button>
+          <button type="button" id="saveWorld">Сохранить мир</button>
+          <button type="button" id="reset">Повторить мир</button>
+          <label for="speed">Скорость</label>
+          <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        </div>
+        <p id="saveStatus" class="hint" role="status" style="margin:6px 0"></p>
         <div class="map-options">
           <div class="tools" aria-label="Инструменты карты" role="group">
             <button type="button" data-tool="inspect" aria-pressed="true">Осмотр</button>
@@ -82,13 +91,6 @@
             <input id="radius" type="range" min="1" max="15" value="6">
             <output id="radiusValue" for="radius">6</output>
           </label>
-        </div>
-        <div class="toolbar">
-          <button type="button" id="pause">Пауза</button>
-          <button type="button" id="step">Шаг</button>
-          <button type="button" id="reset">Повторить мир</button>
-          <label for="speed">Скорость</label>
-          <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
         </div>
         <p id="mapHelp" class="hint">Выберите микроба для осмотра. На клавиатуре перемещайте прицел стрелками и нажмите Enter.</p>
       </section>
@@ -1318,8 +1320,13 @@ function setRunning(value){
 }
 
 function resetWorld(nextSeed){
+  showWorld(nextSeed,new World(seededRandom(nextSeed),model));
+}
+
+function showWorld(nextSeed,nextWorld){
   seed=nextSeed;
-  world=new World(seededRandom(seed),model);
+  world=nextWorld;
+  model=world.model;
   history=[];
   seen=[];
   target=null;
@@ -1495,7 +1502,43 @@ byId('defaultModel').onclick=()=>{
   byId('defaultModel').hidden=true;
 };
 
+const saveKey='localpilot-biolab-save-v1';
+function saveExperiment(){
+  try{
+    const settings=Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)]));
+    localStorage.setItem(saveKey,JSON.stringify({seed,settings,world:world.exportState()}));
+    setText('saveStatus','Мир сохранён · такт '+number.format(world.time));
+  }catch{
+    setText('saveStatus','Не удалось сохранить мир в хранилище приложения.');
+  }
+}
+
+function restoreExperiment(){
+  try{
+    const saved=localStorage.getItem(saveKey);
+    if(saved===null)return;
+    const data=JSON.parse(saved);
+    if(typeof data.seed!=='string'||!data.seed.trim()||data.seed.length>64||
+       !sliders.every(id=>Number.isInteger(data.settings?.[id])&&data.settings[id]>=0&&data.settings[id]<=100)){
+      throw new Error('Invalid experiment settings');
+    }
+    const recovered=World.fromState(data.world);
+    for(const id of sliders){
+      byId(id).value=String(data.settings[id]);
+      setText(id+'Value',data.settings[id]+'%');
+    }
+    showWorld(data.seed,recovered);
+    setText('modelName','Веса из сохранённого мира');
+    byId('defaultModel').hidden=false;
+    setText('saveStatus','Мир восстановлен · такт '+number.format(world.time));
+  }catch{
+    setText('saveStatus','Сохранение не удалось прочитать. Открыт новый мир.');
+  }
+}
+
+byId('saveWorld').onclick=saveExperiment;
 resetWorld(seed);
+restoreExperiment();
 setTool(tool);
 setRunning(false);
 document.documentElement.dataset.biolabReady='true';

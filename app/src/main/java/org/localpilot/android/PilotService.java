@@ -742,12 +742,13 @@ public class PilotService extends AccessibilityService {
  private AccessibilityNodeInfo windowRoot(AccessibilityWindowInfo window){return Build.VERSION.SDK_INT>=33?window.getRoot(0):window.getRoot();}
  private AccessibilityNodeInfo appRoot(){for(AccessibilityWindowInfo w:getWindows())if(w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION&&w.isFocused()){AccessibilityNodeInfo r=windowRoot(w);if(r!=null){if(r.getWindowId()==w.getId())return r;r.recycle();}}return null;}
  private boolean unlocked(){return ((PowerManager)getSystemService(POWER_SERVICE)).isInteractive()&&!((KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked();}
- private void arm(){stop("Привязка");if(busy){note="Дождитесь завершения жеста";update();return;}
+ private void arm(){arm(true);}
+ private void arm(boolean allowInput){stop("Привязка",allowInput);if(busy){note="Дождитесь завершения жеста";update();return;}
   if(org.localpilot.shared.HarnessCoordinator.nes().hasPending()||
      org.localpilot.shared.HarnessCoordinator.nes().actionInFlight()){
    note="STOP: NES-агент занимает ввод; переключение Android запрещено";update();return;
   }
-  AccessibilityNodeInfo r=appRoot();try{if(r==null||!unlocked()){note="Нет активного приложения";update();return;}target=String.valueOf(r.getPackageName());targetLabel=applicationLabel(target);targetIsBrowser=browserTarget();armedBounds=windowBounds(r);if(armedBounds.isEmpty()){note="Нет границ окна";update();return;}retainVisualScope(r);gate.arm(target,r.getWindowId(),armedBounds.width(),armedBounds.height());if(automatic())permit.grantSession(gate.epoch(),SystemClock.elapsedRealtime());note=automatic()?"Окно выбрано · нажмите Старт":"Только наблюдение";update();}finally{if(r!=null)r.recycle();}}
+  AccessibilityNodeInfo r=appRoot();try{if(r==null||!unlocked()){note="Нет активного приложения";update();return;}target=String.valueOf(r.getPackageName());targetLabel=applicationLabel(target);targetIsBrowser=browserTarget();armedBounds=windowBounds(r);if(armedBounds.isEmpty()){note="Нет границ окна";update();return;}retainVisualScope(r);gate.arm(target,r.getWindowId(),armedBounds.width(),armedBounds.height());if(allowInput&&automatic())permit.grantSession(gate.epoch(),SystemClock.elapsedRealtime());note=allowInput&&automatic()?"Окно выбрано · нажмите Старт":"Только наблюдение";update();}finally{if(r!=null)r.recycle();}}
  private String applicationLabel(String packageName){try{return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(packageName,0)));}catch(Exception e){return packageName;}}
  private void stop(String reason){stop(reason,true);}
  private void stop(String reason,boolean allowBoundsRebind){
@@ -2134,7 +2135,7 @@ public class PilotService extends AccessibilityService {
  public void stopFromHarness(){stop("DASHBOARD_USER_STOP_ANDROID",false);}
  /** Choosing an installed game prepares observation only; it never grants input. */
  public void selectInstalledTarget(String packageName,String label){
-  stop("Открываю выбранную игру; ввод выключен");showPanel();
+  stop("Открываю выбранную игру; ввод выключен",false);showPanel();
   browserProfileConfirmed=false;confirmedProfileScope="";
   if(packageName==null||packageName.isEmpty()){note="Выберите стороннюю игру";update();return;}
   targetLabel=label==null?applicationLabel(packageName):label;
@@ -2146,7 +2147,7 @@ public class PilotService extends AccessibilityService {
   try{if(root!=null&&unlocked()&&expected.equals(String.valueOf(root.getPackageName()))){window=root.getWindowId();bounds=windowBounds(root);}}
   finally{if(root!=null)root.recycle();}
   if(bounds!=null&&window==seenWindow&&bounds.equals(seenBounds)){
-   arm();if(gate.armed()){
+   arm(false);if(gate.armed()){
     if(!gate.matches(expected,window,bounds.width(),bounds.height())||!bounds.equals(armedBounds)){
      stop("Окно изменилось во время выбора игры; привяжите нужное окно заново");return;
     }
