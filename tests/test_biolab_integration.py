@@ -18,13 +18,18 @@ class BioLabIntegration(unittest.TestCase):
         for token in ('setBlockNetworkLoads(true)', 'setAllowFileAccess(false)',
                       'setAllowContentAccess(false)', 'setAllowUniversalAccessFromFileURLs(false)',
                       'student-homebrew-v1.weights.bin', 'POLICY_BYTES=35120',
-                      'new FileInputStream(file)', 'localpilot-import', 'localpilot-stop'):
+                      'new FileInputStream(file)', 'localpilot-import', 'localpilot-stop',
+                      'setDomStorageEnabled(true)', 'loadDataWithBaseURL(ASSET',
+                      'getAssets().open("biolab/microcosm.html")'):
             self.assertIn(token, panel)
         for token in ('addJavascriptInterface(', 'dispatchGesture(', 'FileOutputStream(',
                       'pauseTimers('):
             self.assertNotIn(token, panel)
         self.assertIn("dataset.biolabReady='true'", asset)
         self.assertIn("fileRequest++;setRunning(false)", asset)
+        self.assertIn("localStorage.setItem(saveKey", asset)
+        self.assertIn("World.fromState(data.world)", asset)
+        self.assertIn("restoreExperiment();\nsetTool", asset)
 
     def test_real_js_core_and_checkpoint(self):
         js = r"""
