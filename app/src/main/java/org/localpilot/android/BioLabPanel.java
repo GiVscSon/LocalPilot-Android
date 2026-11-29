@@ -68,6 +68,9 @@ final class BioLabPanel extends LinearLayout {
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
+    // loadDataWithBaseURL delivers the APK document through a main-frame data URL.
+    // Block data subresources and every attempted network/file/content request.
+    if(request.isForMainFrame()&&"data".equals(request.getUrl().getScheme()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",
       java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
    }
