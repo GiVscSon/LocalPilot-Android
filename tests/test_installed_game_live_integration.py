@@ -27,7 +27,11 @@ class InstalledGameLiveIntegration(unittest.TestCase):
   self.assertIn("if(androidPilot!=null)androidPilot.stopFromHarness();",dashboard)
   self.assertIn("HarnessCoordinator.nes().requestStop",dashboard)
   service=read("app/src/main/java/org/localpilot/android/PilotService.java")
-  self.assertIn('public void stopFromHarness(){stop("DASHBOARD_USER_STOP_ANDROID");}',service)
+  self.assertRegex(
+   service,
+   r'public\s+void\s+stopFromHarness\s*\(\s*\)\s*\{\s*'
+   r'stop\s*\(\s*"DASHBOARD_USER_STOP_ANDROID"\s*,\s*false\s*\)\s*;\s*\}',
+  )
  def test_no_fake_nfs_vision_or_pocket_binding(self):
   dashboard=read("app/src/main/java/org/localpilot/android/HarnessDashboardActivity.java")
   self.assertIn("Для NFS зрительный ввод и моторная политика НЕ ПОДТВЕРЖДЕНЫ",dashboard)

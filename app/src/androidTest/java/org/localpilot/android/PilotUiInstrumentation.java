@@ -540,7 +540,12 @@ public final class PilotUiInstrumentation extends Instrumentation {
         await(()->markerBounds("LOCALPILOT_BUBBLE_ARENA")!=null,5_000,"Independent bubble fixture did not launch");
         onMain(()->{service.selectInstalledTarget(fixturePackage,ricochet?"Bubble ricochet acceptance":"Bubble acceptance");return null;});
         String profile="Шипучка · обычные шары (эксперимент)";
-        await(()->present(profile),6_000,"External bubble app did not request an explicit mechanic");
+        // Installed-game admission waits for a stable window. The mechanic
+        // chooser opens from the panel only after the user requests it.
+        await(()->onMain(()->gate().armed()&&fixturePackage.equals(field("target"))),
+                11_000,"External bubble window did not bind");
+        click("Игра");
+        await(()->present(profile),6_000,"Bubble mechanic is missing from the game chooser");
         click(profile);
         await(()->onMain(()->intField("selectedProfile")==9&&field("overlayDialog")==null),3_000,"Bubble mechanic did not commit");
         if(!onMain(()->field("picker")!=null)){
