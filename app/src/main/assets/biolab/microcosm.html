@@ -127,6 +127,8 @@
           <div class="seed-row"><input id="seed" name="seed" required maxlength="64" pattern=".*\S.*" autocomplete="off" spellcheck="false"><button type="submit">Загрузить</button></div>
           <p id="activeSeed" class="hint"></p>
           <button type="button" id="newSeed">Случайный мир</button>
+          <button type="button" id="saveWorld">Сохранить мир</button>
+          <p id="saveStatus" class="hint" role="status"></p>
         </form>
         <div class="model-box">
           <label for="modelFile">Веса LocalPilot Android</label>
@@ -1318,8 +1320,13 @@ function setRunning(value){
 }
 
 function resetWorld(nextSeed){
+  showWorld(nextSeed,new World(seededRandom(nextSeed),model));
+}
+
+function showWorld(nextSeed,nextWorld){
   seed=nextSeed;
-  world=new World(seededRandom(seed),model);
+  world=nextWorld;
+  model=world.model;
   history=[];
   seen=[];
   target=null;
@@ -1495,7 +1502,43 @@ byId('defaultModel').onclick=()=>{
   byId('defaultModel').hidden=true;
 };
 
+const saveKey='localpilot-biolab-save-v1';
+function saveExperiment(){
+  try{
+    const settings=Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)]));
+    localStorage.setItem(saveKey,JSON.stringify({seed,settings,world:world.exportState()}));
+    setText('saveStatus','Мир сохранён · такт '+number.format(world.time));
+  }catch{
+    setText('saveStatus','Не удалось сохранить мир в хранилище приложения.');
+  }
+}
+
+function restoreExperiment(){
+  try{
+    const saved=localStorage.getItem(saveKey);
+    if(saved===null)return;
+    const data=JSON.parse(saved);
+    if(typeof data.seed!=='string'||!data.seed.trim()||data.seed.length>64||
+       !sliders.every(id=>Number.isInteger(data.settings?.[id])&&data.settings[id]>=0&&data.settings[id]<=100)){
+      throw new Error('Invalid experiment settings');
+    }
+    const recovered=World.fromState(data.world);
+    for(const id of sliders){
+      byId(id).value=String(data.settings[id]);
+      setText(id+'Value',data.settings[id]+'%');
+    }
+    showWorld(data.seed,recovered);
+    setText('modelName','Веса из сохранённого мира');
+    byId('defaultModel').hidden=false;
+    setText('saveStatus','Мир восстановлен · такт '+number.format(world.time));
+  }catch{
+    setText('saveStatus','Сохранение не удалось прочитать. Открыт новый мир.');
+  }
+}
+
+byId('saveWorld').onclick=saveExperiment;
 resetWorld(seed);
+restoreExperiment();
 setTool(tool);
 setRunning(false);
 document.documentElement.dataset.biolabReady='true';
