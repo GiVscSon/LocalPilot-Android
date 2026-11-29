@@ -371,7 +371,13 @@ public class PilotService extends AccessibilityService {
   if(SystemClock.elapsedRealtime()>=until){note="Окно не стало активным. Коснитесь игры и выберите окно снова";update();return;}
   note="Коснитесь выбранного окна игры · ожидаю фокус";update();handler.postDelayed(()->awaitChosenWindow(pkg,id,expected,epoch,until),250);
  }
- private void chooseProfile(){chooseProfile(null,-1);}
+ private void chooseProfile(){
+  AccessibilityNodeInfo focused=appRoot();String expected=null;int window=-1;
+  try{if(focused!=null&&unlocked()){expected=String.valueOf(focused.getPackageName());window=focused.getWindowId();}}
+  finally{if(focused!=null)focused.recycle();}
+  if(expected==null){stop("Сначала откройте окно игры",false);return;}
+  chooseProfile(expected,window);
+ }
  private void chooseProfile(String expectedPackage,int expectedWindow){stop("Выберите механику игры");overlayMenu("Механика · выбирайте по управлению, не по оформлению",new String[]{ArcadeProfile.ARI.label,ArcadeProfile.PADDLE.label,ArcadeProfile.TRAFFIC.label,ArcadeProfile.FLAPPY.label,"2048","Цветной2048","Мэтч Ворлд · обмен соседей","Фишки · удалить группу","Имя игры · отдельное обучение","Шипучка · обычные шары (эксперимент)","Фишки · провести прямую цепочку","Нащупай ход · обмен соседей, защита черепов"},i->{if(expectedPackage!=null){AccessibilityNodeInfo focused=appRoot();boolean same=false;try{same=focused!=null&&unlocked()&&expectedPackage.equals(String.valueOf(focused.getPackageName()))&&expectedWindow==focused.getWindowId();}finally{if(focused!=null)focused.recycle();}if(!same){stop("Окно игры изменилось · выберите игру заново",false);return;}}if(i==8){nameLearningGame();return;}unsupportedGame=false;if(selectedProfile!=i){visualRoi=null;manualVisualRoi=false;boardRoi=null;}selectedProfile=i;if(i<4)captureProfile=ArcadeProfile.values()[i];getSharedPreferences("panel",MODE_PRIVATE).edit().putInt("profile",i).apply();AccessibilityNodeInfo root=appRoot();try{if(root!=null){String pkg=String.valueOf(root.getPackageName());getSharedPreferences("game-profiles",MODE_PRIVATE).edit().putInt(profileChoiceKey(pkg),i).apply();browserProfileConfirmed=true;confirmedProfileScope=profileChoiceKey(pkg);}}finally{if(root!=null)root.recycle();}note="Выбрано: "+profileLabel()+". Другая графика: Ещё → Настроить распознавание. Затем Старт";update();if(i==9){if(bindSelectedWindow())selectVisualRegion();}else if(i>=6)configureGrid();});}
  private void nameLearningGame(){
   AccessibilityNodeInfo root=appRoot();if(root==null){note="Сначала откройте приложение с игрой";update();return;}
@@ -2158,9 +2164,6 @@ public class PilotService extends AccessibilityService {
       saved,targetIsBrowser,browserProfileConfirmed&&profileChoiceKey(expected).equals(confirmedProfileScope));
     if(route!=InstalledGameRoute.State.PROFILE_CONFIGURED){
      permit.revoke();
-     if(route==InstalledGameRoute.State.PROFILE_REQUIRED||route==InstalledGameRoute.State.BROWSER_CONTEXT_REQUIRED){
-      chooseProfile(expected,window);return;
-     }
      note="Игра выбрана: "+label+" · "+InstalledGameRoute.explanation(route);update();return;
     }
     note="Игра выбрана: "+label+" · профиль сохранён, проверяю сцену перед вводом";update();
