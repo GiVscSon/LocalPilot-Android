@@ -59,6 +59,15 @@
     <div class="experiment">
       <section class="panel habitat">
         <div class="panel-head"><h2>Микромир</h2><span id="tick">Такт 0</span></div>
+        <div class="toolbar">
+          <button type="button" id="pause">Пауза</button>
+          <button type="button" id="step" aria-label="Один такт симуляции">Шаг</button>
+          <button type="button" id="saveWorld">Сохранить мир</button>
+          <button type="button" id="reset">Повторить мир</button>
+          <label for="speed">Скорость</label>
+          <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        </div>
+        <p id="saveStatus" class="hint" role="status" style="margin:6px 0"></p>
         <div class="map-options">
           <div class="tools" aria-label="Инструменты карты" role="group">
             <button type="button" data-tool="inspect" aria-pressed="true">Осмотр</button>
@@ -82,13 +91,6 @@
             <input id="radius" type="range" min="1" max="15" value="6">
             <output id="radiusValue" for="radius">6</output>
           </label>
-        </div>
-        <div class="toolbar">
-          <button type="button" id="pause">Пауза</button>
-          <button type="button" id="step" aria-label="Один такт симуляции">Шаг</button>
-          <button type="button" id="reset">Повторить мир</button>
-          <label for="speed">Скорость</label>
-          <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
         </div>
         <p id="mapHelp" class="hint">Выберите микроба для осмотра. На клавиатуре перемещайте прицел стрелками и нажмите Enter.</p>
       </section>
@@ -127,8 +129,6 @@
           <div class="seed-row"><input id="seed" name="seed" required maxlength="64" pattern=".*\S.*" autocomplete="off" spellcheck="false"><button type="submit">Загрузить</button></div>
           <p id="activeSeed" class="hint"></p>
           <button type="button" id="newSeed">Случайный мир</button>
-          <button type="button" id="saveWorld">Сохранить мир</button>
-          <p id="saveStatus" class="hint" role="status"></p>
         </form>
         <div class="model-box">
           <label for="modelFile">Веса LocalPilot Android</label>
