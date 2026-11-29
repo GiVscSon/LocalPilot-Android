@@ -20,6 +20,17 @@ class InstalledGameLiveIntegration(unittest.TestCase):
   self.assertIn("if(selectedProfile<4){startVisualArcade(ArcadeProfile.values()[selectedProfile]);return;}",service)
   self.assertIn("new Intent(this,JumperCaptureConsentActivity.class)",service)
   self.assertIn("dispatchGesture",service)
+ def test_unconfigured_external_route_prompts_without_input(self):
+  service=read("app/src/main/java/org/localpilot/android/PilotService.java")
+  route=service.split("private void awaitInstalledTarget(",1)[1].split("private void startAutomaticGame(",1)[0]
+  blocked=route.split("if(route!=InstalledGameRoute.State.PROFILE_CONFIGURED)",1)[1].split('note="Игра выбрана: "+label+" · профиль сохранён',1)[0]
+  self.assertIn("InstalledGameRoute.State.PROFILE_REQUIRED||route==InstalledGameRoute.State.BROWSER_CONTEXT_REQUIRED",blocked)
+  self.assertLess(blocked.index("permit.revoke();"),blocked.index("chooseProfile(expected,window);return;"))
+  self.assertNotIn("startPickedProfile()",blocked)
+  menu=service.split("private void chooseProfile(String expectedPackage,int expectedWindow)",1)[1].split("private void nameLearningGame()",1)[0]
+  self.assertLess(menu.index("expectedWindow==focused.getWindowId()"),menu.index('getSharedPreferences("game-profiles"'))
+  self.assertIn("expectedPackage.equals(String.valueOf(focused.getPackageName()))",menu)
+  self.assertIn('if(!same){stop("Окно игры изменилось',menu)
  def test_shared_dashboard_shows_real_service_state_and_stops_both(self):
   dashboard=read("app/src/main/java/org/localpilot/android/HarnessDashboardActivity.java")
   self.assertIn("new Intent(this,GamePickerActivity.class)",dashboard)
