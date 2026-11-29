@@ -76,12 +76,7 @@ final class BioLabPanel extends LinearLayout {
    }
    @Override public void onPageFinished(WebView v,String url){
     if(closed||!ASSET.equals(url))return;
-    // A rendered document alone is not proof of world initialization.
-    v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
-     if(closed)return;
-     ready="true".equals(result);active.setEnabled(ready);
-     if(!ready)status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
-    });
+    awaitWorldReady(v,20);
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
@@ -108,6 +103,17 @@ final class BioLabPanel extends LinearLayout {
    while((count=in.read(buffer))!=-1)bytes.write(buffer,0,count);
    web.loadDataWithBaseURL(ASSET,bytes.toString("UTF-8"),"text/html","UTF-8",ASSET);
   }catch(IOException error){status.setText("STOP: не удалось открыть Микрокосм из APK.");}
+ }
+
+ private void awaitWorldReady(WebView v,int remaining){
+  // The module can initialize after onPageFinished on older Android WebViews.
+  if(closed||ready)return;
+  v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
+   if(closed||ready)return;
+   if("true".equals(result)){ready=true;active.setEnabled(true);return;}
+   if(remaining>0)v.postDelayed(()->awaitWorldReady(v,remaining-1),250);
+   else status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
+  });
  }
 
  private void cancelChooser(){
