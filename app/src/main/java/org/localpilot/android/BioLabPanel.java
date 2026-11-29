@@ -31,7 +31,7 @@ import java.util.concurrent.ExecutorService;
  */
 final class BioLabPanel extends LinearLayout {
  static final int PICK_WEIGHTS=6036;
- private static final String ASSET="file:///android_asset/biolab/microcosm.html";
+ private static final String ASSET="https://biolab.localpilot.invalid/microcosm.html";
  private static final int POLICY_BYTES=35120;
  private final Activity host;
  private final ExecutorService worker;
@@ -64,11 +64,10 @@ final class BioLabPanel extends LinearLayout {
   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   settings.setJavaScriptCanOpenWindowsAutomatically(false);
   settings.setSupportMultipleWindows(false);
-  settings.setDomStorageEnabled(false);
+  settings.setDomStorageEnabled(true);
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-    if(ASSET.equals(request.getUrl().toString()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",
       java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
    }
@@ -97,7 +96,15 @@ final class BioLabPanel extends LinearLayout {
    }
   });
   addView(web,new LayoutParams(-1,0,1));
-  web.loadUrl(ASSET);
+  // A stable, dedicated origin gives this one offline page durable DOM storage.
+  // The document is loaded from the APK and every network request is blocked.
+  try(InputStream in=host.getAssets().open("biolab/microcosm.html");
+      java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
+   byte[] buffer=new byte[8192];
+   int count;
+   while((count=in.read(buffer))!=-1)bytes.write(buffer,0,count);
+   web.loadDataWithBaseURL(ASSET,bytes.toString("UTF-8"),"text/html","UTF-8",ASSET);
+  }catch(IOException error){status.setText("STOP: не удалось открыть Микрокосм из APK.");}
  }
 
  private void cancelChooser(){
