@@ -30,6 +30,11 @@ class InstalledGameLiveIntegration(unittest.TestCase):
   self.assertNotIn("chooseProfile(",blocked)
   manual=service.split("private void chooseProfile(){",1)[1].split("private void chooseProfile(String expectedPackage,int expectedWindow)",1)[0]
   self.assertIn("chooseProfile(expected,window);",manual)
+  self.assertLess(manual.index('stop("Выберите механику игры",false);'),manual.index("awaitProfileWindow(gate.epoch(),SystemClock.elapsedRealtime()+2000);"))
+  self.assertIn("if(epoch!=gate.epoch()||destroying)return;",manual)
+  self.assertIn("if(unlocked()&&SystemClock.elapsedRealtime()<until)",manual)
+  self.assertIn("handler.postDelayed(()->awaitProfileWindow(epoch,until),150);return;",manual)
+  self.assertLess(manual.index("if(expected==null)"),manual.index("chooseProfile(expected,window);"))
   menu=service.split("private void chooseProfile(String expectedPackage,int expectedWindow)",1)[1].split("private void nameLearningGame()",1)[0]
   self.assertLess(menu.index("expectedWindow==focused.getWindowId()"),menu.index('getSharedPreferences("game-profiles"'))
   self.assertIn("expectedPackage.equals(String.valueOf(focused.getPackageName()))",menu)
