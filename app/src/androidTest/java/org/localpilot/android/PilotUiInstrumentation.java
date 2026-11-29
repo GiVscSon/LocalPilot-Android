@@ -694,6 +694,22 @@ public final class PilotUiInstrumentation extends Instrumentation {
         }finally{screenshot.recycle();}
     }
 
+    private void selectCaptureTargetAndRequireExplicitMechanic(String fixturePackage)throws Exception{
+        long before=onMain(()->((Number)field("dispatchedInputs")).longValue());
+        onMain(()->{service.selectInstalledTarget(fixturePackage,"Capture acceptance");return null;});
+        String missing=InstalledGameRoute.explanation(InstalledGameRoute.State.PROFILE_REQUIRED);
+        String browser=InstalledGameRoute.explanation(InstalledGameRoute.State.BROWSER_CONTEXT_REQUIRED);
+        await(()->onMain(()->gate().armed()&&fixturePackage.equals(field("target"))
+                &&(String.valueOf(field("note")).contains(missing)||String.valueOf(field("note")).contains(browser))),12_000,
+                "Capture fixture did not enter explicit mechanic-required admission");
+        require(onMain(()->field("overlayDialog")==null&&!booleanField("browserProfileConfirmed")
+                &&!permit().allows(gate().epoch(),SystemClock.elapsedRealtime())
+                &&!booleanField("playingJumper")&&!booleanField("playing2048")&&!booleanField("playingGrid")
+                &&((Number)field("dispatchedInputs")).longValue()==before),
+                "Unconfirmed capture fixture started input or retained its previous mechanic");
+        click("Игра");
+    }
+
     private void checkProjectionLifecycle() throws Exception {
         String fixturePackage = getContext().getPackageName();
         onMain(() -> { service.hidePanel(); service.showPanel(); return null; });
@@ -704,13 +720,13 @@ public final class PilotUiInstrumentation extends Instrumentation {
         getTargetContext().startActivity(new Intent().setClassName(fixturePackage, CaptureFixtureActivity.class.getName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         await(() -> markerBounds("LOCALPILOT_CAPTURE_FIXTURE") != null, 8_000, "Projection fixture marker did not become visible after its single launch");
-        onMain(()->{service.selectInstalledTarget(fixturePackage,"Capture acceptance");return null;});
-        await(()->present(ArcadeProfile.ARI.label),6_000,"New external app reused the previous 2048 profile instead of requesting its mechanic");
+        selectCaptureTargetAndRequireExplicitMechanic(fixturePackage);
+        await(()->present(ArcadeProfile.ARI.label),6_000,"New external app did not offer mechanic selection after explicit Game control");
         click(ArcadeProfile.ARI.label);
         awaitBrowserMechanic();
         require(onMain(()->booleanField("targetIsBrowser")),"Isolated VIEW/HTTPS fixture was not classified as a browser context");
-        onMain(()->{service.selectInstalledTarget(fixturePackage,"Capture acceptance");return null;});
-        await(()->present(ArcadeProfile.ARI.label),6_000,"Reopening a browser before gameplay retained an old mechanic confirmation");
+        selectCaptureTargetAndRequireExplicitMechanic(fixturePackage);
+        await(()->present(ArcadeProfile.ARI.label),6_000,"Reopened browser did not offer mechanic selection after explicit Game control");
         click(ArcadeProfile.ARI.label);
         awaitBrowserMechanic();
         bindWindow(fixturePackage);
