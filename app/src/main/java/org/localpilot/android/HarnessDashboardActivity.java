@@ -8,7 +8,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -66,16 +65,25 @@ public final class HarnessDashboardActivity extends Activity {
   Button universalStop=button("■ STOP · NES + Android",this::stopWorkspace);
   universalStop.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(48)));
   screen.addView(universalStop);
-  HorizontalScrollView tabs=new HorizontalScrollView(this);
-  tabs.setHorizontalScrollBarEnabled(false);
-  LinearLayout rail=new LinearLayout(this);
-  rail.setOrientation(LinearLayout.HORIZONTAL);
-  for(String name:TABS){
-   Button button=button(name,()->{tab=name;render();});
-   rail.addView(button);
+  // Every section must remain directly reachable on a phone, without a
+  // hidden horizontal tab or a second navigation window.
+  for(int start=0;start<TABS.length;start+=4){
+   LinearLayout rail=new LinearLayout(this);
+   rail.setOrientation(LinearLayout.HORIZONTAL);
+   for(int i=start;i<Math.min(start+4,TABS.length);i++){
+    String name=TABS[i];
+    Button button=button(name,()->{tab=name;render();});
+    button.setMinWidth(0);button.setMinimumWidth(0);
+    button.setMinHeight(0);button.setMinimumHeight(0);
+    button.setPadding(dp(2),0,dp(2),0);
+    button.setMaxLines(2);
+    button.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+    LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,dp(48),1f);
+    slot.setMargins(dp(2),dp(2),dp(2),dp(2));
+    rail.addView(button,slot);
+   }
+   screen.addView(rail,new LinearLayout.LayoutParams(-1,-2));
   }
-  tabs.addView(rail);
-  screen.addView(tabs);
   notice=label("",12,MUTED,false);
   screen.addView(notice);
   ScrollView scroll=new ScrollView(this);dashboardScroll=scroll;
