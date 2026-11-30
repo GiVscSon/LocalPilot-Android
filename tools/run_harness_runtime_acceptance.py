@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
 import zipfile
 
 PACKAGE='org.localpilot.android.dev.unified'
@@ -46,6 +47,61 @@ def validate_biolab(e):
     if type(speed) not in (int,float) or not 0<speed<100000:
         raise RuntimeError('Invalid WebView timing measurement')
 
+def validate_cold_pair(before, after, observed_pid, stopped):
+    if before.get('result')!='COLD_READY_FOR_HOST_KILL' or after.get('result')!='COLD_RESTORE_OBSERVED':
+        raise RuntimeError('Incomplete BioLab cold-process proof')
+    if type(observed_pid) is not int or observed_pid<=0 or before.get('pid')!=observed_pid or stopped is not True:
+        raise RuntimeError('No observed live process termination')
+    if type(after.get('pid')) is not int or after['pid']<=0 or after['pid']==observed_pid:
+        raise RuntimeError('Cold restore did not use a new process')
+    if before.get('savedTick')!=12 or after.get('savedTick')!=12 or after.get('autoRestorePaused') is not True:
+        raise RuntimeError('Cold restore did not pause at saved tick')
+    for key in ('savedSha256','nextSha256','storedSha256'):
+        value=before.get(key)
+        if not isinstance(value,str) or len(value)!=64 or any(c not in '0123456789abcdef' for c in value) or after.get(key)!=value:
+            raise RuntimeError('Cold restore checksum mismatch: '+key)
+    if after.get('physicalDevice') is not False or after.get('releaseReady') is not False:
+        raise RuntimeError('Unsupported cold restore claim')
+    return dict(result='ANDROID_BIOLAB_PROCESS_DEATH_PASS',processDeathVerified=True,oldPid=observed_pid,
+                newPid=after['pid'],savedTick=12,continuedTick=13,autoRestorePaused=True,
+                savedSha256=before['savedSha256'],nextSha256=before['nextSha256'],
+                storedSha256=before['storedSha256'],physicalDevice=False,releaseReady=False)
+
+def cold_process_acceptance(directory):
+    instrument=PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation'
+    marker='INSTRUMENTATION_STATUS: biolab_cold_ready='
+    save_log=directory/'biolab-cold-save.txt'
+    with save_log.open('w') as log:
+        with subprocess.Popen(['adb','shell','am','instrument','-w','-e','mode','biolab-cold-save',instrument],
+                              stdout=log,stderr=subprocess.STDOUT) as process:
+            try:
+                deadline=time.monotonic()+60
+                while True:
+                    lines=save_log.read_text(errors='replace').splitlines()
+                    ready=next((x[len(marker):] for x in lines if x.startswith(marker)),None)
+                    if ready is not None:break
+                    if process.poll() is not None or time.monotonic()>=deadline:
+                        raise RuntimeError('No cold save receipt: '+str(lines[-6:]))
+                    time.sleep(.25)
+                before=json.loads(ready)
+                pid=int(command('adb','shell','pidof',PACKAGE).strip())
+                if before.get('pid')!=pid:raise RuntimeError('Prepared world not in observed live app process')
+                command('adb','shell','am','force-stop',PACKAGE)
+                deadline=time.monotonic()+10
+                while True:
+                    check=subprocess.run(['adb','shell','pidof',PACKAGE],capture_output=True,text=True,timeout=10)
+                    if check.returncode==1 and not check.stdout.strip() and not check.stderr.strip():break
+                    if check.returncode!=0 or time.monotonic()>=deadline:raise RuntimeError('App process did not terminate')
+                    time.sleep(.2)
+                process.wait(timeout=20)
+            finally:
+                if process.poll() is None:process.kill();process.wait(timeout=5)
+    raw=command('adb','shell','am','instrument','-w','-e','mode','biolab-cold-restore',instrument,timeout=90)
+    (directory/'biolab-cold-restore.txt').write_text(raw)
+    prefix='INSTRUMENTATION_RESULT: evidence_json='
+    after=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
+    return validate_cold_pair(before,after,pid,True)
+
 def main(apk, test_apk, output):
     if '1' not in [command('adb','shell','getprop',key).strip() for key in ('ro.kernel.qemu','ro.boot.qemu')]:
         raise RuntimeError('Isolated AVD required')
@@ -60,6 +116,7 @@ def main(apk, test_apk, output):
     evidence=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
     validate(evidence)
     validate_biolab(evidence)
+    evidence['bioLabColdProcess']=cold_process_acceptance(output.parent)
     evidence.update(sourceSha=source,apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),testApkSha256=hashlib.sha256(test_apk.read_bytes()).hexdigest(),api=int(command('adb','shell','getprop','ro.build.version.sdk').strip()))
     output.write_text(json.dumps(evidence,indent=2)+'\n')
     print('APPLICATION_RUNTIME_ANDROID_CONTRACT_PASS '+json.dumps(evidence))
