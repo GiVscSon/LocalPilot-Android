@@ -143,6 +143,75 @@ final class BioLabAndroidAcceptance {
     .put("batchElapsedMs",duration).put("batchTicksPerSecond",firstAllStages*1000.0/Math.max(1,duration))
     .put("foodStressClear",true).put("seedReproducible",true).put("tabPause",true);
  }
+ private static final String COLD_SEED="android-cold-restart-fixture";
+ private static String sha(String value)throws Exception{
+  byte[] bytes=java.security.MessageDigest.getInstance("SHA-256")
+   .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  StringBuilder out=new StringBuilder(64);
+  for(byte b:bytes)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+  return out.toString();
+ }
+ // Two independent instrumentation invocations. The host must kill the first
+ // live process after receiving its receipt; an Activity recreation is not enough.
+ void coldPhase(boolean prepare){
+  Bundle result=new Bundle();JSONObject evidence=new JSONObject();boolean pass=false;
+  File dir=runner.getTargetContext().getFilesDir();
+  File slot=new File(dir,"biolab-world-v1.bin");
+  File bak=new File(slot.getPath()+".bak"),temp=new File(slot.getPath()+".new");
+  BioLabWorldStore store=new BioLabWorldStore(dir);
+  Application app=(Application)runner.getTargetContext().getApplicationContext();
+  app.registerActivityLifecycleCallbacks(callbacks);
+  boolean owned=false;
+  try{
+   require(BuildConfig.UNIFIED_MODELLAB&&BuildConfig.HARNESS_TEST_FIXTURES,"Isolated test APK required");
+   require(android.os.Build.SUPPORTED_ABIS[0].equals("x86_64"),"Isolated x86_64 required");
+   if(prepare){
+    require(!slot.exists()&&!bak.exists()&&!temp.exists(),"Fresh isolated BioLab slot required");
+    owned=true;
+   }else{
+    String stored=store.load();require(stored!=null&&COLD_SEED.equals(new JSONObject(stored).getString("seed")),"Missing owned cold fixture");
+    owned=true;
+   }
+   runner.getTargetContext().startActivity(new Intent(runner.getTargetContext(),HarnessDashboardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+   await(()->dashboard!=null,"Harness did not resume");enter();
+   if(prepare){
+    seed(COLD_SEED);
+    js("document.getElementById('food').value='17';document.getElementById('stress').value='89';document.getElementById('mutation').value='3';true");
+    js("for(let i=0;i<12;i++)document.getElementById('step').click();true");
+    JSONObject saved=snapshot();require(tick()==12,"Incorrect fixture tick");
+    click("Сохранить мир");await(()->enabled("Сохранить мир"),"Native save not completed");
+    String stored=store.load();require(stored!=null&&saved.toString().equals(new JSONObject(stored).toString()),"Native save differs");
+    js("document.getElementById('step').click();true");
+    JSONObject next=snapshot();require(tick()==13,"Incorrect next tick");
+    evidence.put("result","COLD_READY_FOR_HOST_KILL").put("pid",android.os.Process.myPid())
+     .put("savedTick",12).put("savedSha256",sha(saved.toString()))
+     .put("nextSha256",sha(next.toString())).put("storedSha256",sha(stored));
+    Bundle status=new Bundle();status.putString("biolab_cold_ready",evidence.toString());runner.sendStatus(1,status);
+    // Never return a successful prepare result: host must force-stop us alive.
+    SystemClock.sleep(90000);
+    throw new AssertionError("Host did not force-stop live prepare process");
+   }else{
+    String stored=store.load();require(stored!=null,"Checkpoint missing");
+    JSONObject saved=new JSONObject(stored);long expected=saved.getJSONObject("world").getLong("time");
+    long actual=tick();SystemClock.sleep(1000);
+    require(actual==expected&&tick()==expected,"Cold restored world not paused at saved tick");
+    JSONObject restored=snapshot();require(saved.toString().equals(restored.toString()),"Cold restored world differs");
+    js("document.getElementById('step').click();true");require(tick()==expected+1,"Cold continuation failed");
+    evidence.put("result","COLD_RESTORE_OBSERVED").put("pid",android.os.Process.myPid())
+     .put("savedTick",expected).put("savedSha256",sha(restored.toString()))
+     .put("nextSha256",sha(snapshot().toString())).put("storedSha256",sha(stored))
+     .put("autoRestorePaused",true).put("physicalDevice",false).put("releaseReady",false);
+    pass=true;
+   }
+  }catch(Throwable error){try{evidence.put("result","FAIL").put("error",error.toString());}catch(Exception ignored){}}
+  finally{
+   app.unregisterActivityLifecycleCallbacks(callbacks);
+   HarnessDashboardActivity a=dashboard;if(a!=null)runner.runOnMainSync(a::finish);
+   if(owned)for(File f:new File[]{slot,bak,temp})if(f.exists()&&!f.delete())pass=false;
+   result.putString("evidence_json",evidence.toString());
+   runner.finish(pass?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
+  }
+ }
  JSONObject run()throws Exception{
   File dir=runner.getTargetContext().getFilesDir();
   File slot=new File(dir,"biolab-world-v1.bin");

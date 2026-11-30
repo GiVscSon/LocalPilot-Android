@@ -20,14 +20,17 @@ public final class HarnessRuntimeAcceptanceInstrumentation extends Instrumentati
  private volatile Activity latest;
  private boolean preparePinnedModel,localFixture;
  private Bundle g4Args;
+ private String bioLabColdMode;
  private volatile CountDownLatch resumed=new CountDownLatch(1);
  @Override public void onCreate(Bundle args){super.onCreate(args);
   String mode=args==null?null:args.getString("mode");
   if("g4-bootstrap".equals(mode)||"g4-matrix".equals(mode)){g4Args=new Bundle(args);start();return;}
+  if("biolab-cold-save".equals(mode)||"biolab-cold-restore".equals(mode)){bioLabColdMode=mode;start();return;}
   localFixture="import-local-pocket".equals(mode);
   preparePinnedModel=localFixture||"import-pinned-pocket".equals(mode);start();
  }
  @Override public void onStart(){
+  if(bioLabColdMode!=null){new BioLabAndroidAcceptance(this).coldPhase("biolab-cold-save".equals(bioLabColdMode));return;}
   if(g4Args!=null){new G4DecisionExperimentHarness(this,g4Args).run();return;}
   if(preparePinnedModel){prepareModel();return;}
   Bundle result=new Bundle();JSONObject evidence=new JSONObject();boolean pass=false;
