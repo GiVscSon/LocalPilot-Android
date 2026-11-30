@@ -80,7 +80,17 @@ def main(apk, output):
         expected['replay/'+n]=private_file(REPLAYS+'/'+n,65536)
     ui.adb('shell','am','force-stop',ui.PACKAGE)
     ui.adb('shell','am','start','-W','-n',ui.PACKAGE+'/'+ui.MAIN)
-    ui.wait_activity(ui.MAIN);ui.tap_harness_and_verify();ui.tap_text('Эпизоды',swipes=0)
+    ui.wait_activity(ui.MAIN);ui.tap_harness_and_verify()
+    # All eight native sections must be directly reachable on the phone.
+    # Verify exact enabled clickable nodes in a fresh on-device hierarchy.
+    tabs={'Обзор','Окружения','Микрокосм','Модели','Консоли','Эпизоды','Обучение','GPU и STOP'}
+    def visible_tabs():
+        return {n.get('text') for n in ET.fromstring(ui.dump_ui()).iter('node')
+                if n.get('package')==ui.PACKAGE and n.get('enabled')=='true'
+                and n.get('clickable')=='true'
+                and ui.target_bounds(ET.tostring(n,encoding='unicode'),n.get('text') or '') is not None}
+    wait_until(lambda:tabs<=visible_tabs(),'Harness tabs not all directly visible',seconds=15)
+    ui.tap_text('Эпизоды',swipes=0)
     ui.tap_text('Архивировать опыт · освободить рабочий журнал')
     wait_until(lambda:bool(listing(ARCHIVES)) and not listing(REPLAYS), 'Archive/rotation did not complete')
     names=listing(ARCHIVES)
