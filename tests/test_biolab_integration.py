@@ -41,6 +41,18 @@ class BioLabIntegration(unittest.TestCase):
         self.assertIn("World.fromState(data.world)", asset)
         self.assertIn("restoreExperiment();\nsetTool", asset)
 
+    def test_native_commit_requires_verified_readback(self):
+        # Source contract: successful AtomicFile.finishWrite alone is not a receipt.
+        native = (ROOT / "app/src/main/java/org/localpilot/android/BioLabNativeStore.java").read_text()
+        write = native.split("private static void writeAtomic(", 1)[1].split("private static byte[] readValid(", 1)[0]
+        self.assertLess(write.index("file.getFD().sync()"), write.index("target.finishWrite(file)"))
+        self.assertLess(write.index("target.finishWrite(file)"), write.index("readValid(target)"))
+        self.assertIn("committed==null||!MessageDigest.isEqual(payload,committed)", write)
+        self.assertIn('throw new IOException("Checkpoint commit verification failed")', write)
+        save = native.split("public synchronized String saveCheckpoint(", 1)[1].split("public synchronized String loadCheckpoint(", 1)[0]
+        self.assertLess(save.index("writeAtomic(previous,last)"), save.index("writeAtomic(current,payload)"))
+        self.assertLess(save.index("writeAtomic(current,payload)"), save.index('return "OK"'))
+
     def test_legacy_dom_start_step_save_restore(self):
         # Execute the shipped script in a deliberately older DOM surface.
         # This is host-side compatibility evidence, not Android acceptance.
