@@ -1143,6 +1143,20 @@ class World {
 }
 
 
+// A separate session envelope preserves the inputs required for future ticks.
+// World LPBIOLAB1 remains unchanged and independently validated.
+function readWorldSession(saved){
+  if(!saved||saved.format!=='LPBIOLAB_SESSION1'||typeof saved.seed!=='string'||
+     saved.seed.length>64||!saved.seed.trim()||!saved.config)throw Error('Invalid session');
+  const config={};
+  for(const id of ['food','stress','mutation']){
+    const value=saved.config[id];
+    if(!Number.isInteger(value)||value<0||value>100)throw Error('Invalid environment');
+    config[id]=value;
+  }
+  return {seed:saved.seed,config,world:World.fromState(saved.world)};
+}
+
 const byId=id=>document.getElementById(id);
 const canvas=byId('world'),ctx=canvas.getContext('2d'),frame=ctx.createImageData(width,height);
 const chart=byId('chart'),plot=chart.getContext('2d');
@@ -1494,6 +1508,35 @@ byId('defaultModel').onclick=()=>{
   setText('modelStatus','Стартовые веса восстановлены.');
   byId('defaultModel').hidden=true;
 };
+
+// Native host calls these only on the packaged offline page. No JS file bridge.
+window.localpilotBioLabCheckpoint=Object.freeze({
+  snapshot(){
+    fileRequest++;setRunning(false);stroke=null;
+    return {format:'LPBIOLAB_SESSION1',seed,
+      config:Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)])),
+      world:world.exportState()};
+  },
+  restore(saved){
+    let next;
+    try{next=readWorldSession(saved);}catch{return false;}
+    // Do not alter the live world or policy until all validation succeeds.
+    fileRequest++;setRunning(false);
+    world=next.world;model=world.model;seed=next.seed;
+    history=[];seen=[];target=null;hover=null;stroke=null;
+    keyboardCursor=center();keyboardActive=false;
+    byId('events').replaceChildren();
+    byId('seed').value=seed;setText('activeSeed','Текущий код: '+seed);
+    for(const id of sliders){
+      byId(id).value=String(next.config[id]);setText(id+'Value',next.config[id]+'%');
+    }
+    setText('modelName','Веса из сохранённого мира LPS2');
+    setText('modelStatus','Мир восстановлен на паузе. История графика начинается с сохранённого такта.');
+    byId('defaultModel').hidden=false;
+    recordPopulation();redraw();
+    return true;
+  }
+});
 
 resetWorld(seed);
 setTool(tool);
