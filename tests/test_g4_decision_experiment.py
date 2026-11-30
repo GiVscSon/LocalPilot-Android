@@ -85,6 +85,11 @@ class G4EvidenceTests(unittest.TestCase):
   self.assertEqual(summary.MODELS,('pocket','qwen35','lfm1200'))
   self.assertIn('pocket',run.real.MODEL_PROFILES)
   self.assertNotIn('lfm350',summary.MODELS)
+ def test_targeted_lfm350_diagnostic_does_not_change_primary_cohort(self):
+  for variant in ('A','F'):run.validate_diagnostic_selection('lfm350',variant)
+  for profile,variant in (('lfm350','C'),('pocket','F'),('qwen35','F'),('lfm1200','F')):
+   with self.assertRaises(ValueError):run.validate_diagnostic_selection(profile,variant)
+  self.assertNotIn('lfm350',summary.MODELS)
  def test_incomplete_arm_cannot_select_candidate(self):
   with self.assertRaises(ValueError):summary.discover(self.discovery()[:-1])
  def test_mixed_snapshots_rejected(self):

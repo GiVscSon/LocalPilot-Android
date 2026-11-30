@@ -163,7 +163,13 @@ def summarize(files,identity,variant,pair=None):
     return dict(result='DIAGNOSTICS_COMPLETED' if not errors else 'INCOMPLETE_DIAGNOSTICS',identity=identity,variant=variant,cases=result,errors=errors,
                 gameplayAcceptance=False,weightsTrained=False,physicalDevice=False,releaseReady=False)
 
+def validate_diagnostic_selection(profile,variant):
+    # F is a targeted LFM350 diagnostic, not part of primary cohort ranking.
+    if (profile=='lfm350' and variant not in ('A','F')) or (variant=='F' and profile!='lfm350'):
+        raise ValueError('LFM350 diagnostic accepts only paired A/F arms')
+
 def main(a):
+    if a.mode=='matrix':validate_diagnostic_selection(a.model_profile,a.variant)
     identity=setup(a.apk,a.test_apk,a.directory,'qwen35' if a.mode=='bootstrap' else a.model_profile,a.output)
     if a.mode=='bootstrap':
         evidence=instrument('g4-bootstrap','qwen35',a.output)
@@ -188,5 +194,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['bootstrap','matrix'])
     p.add_argument('--apk',type=Path,required=True);p.add_argument('--test-apk',type=Path,required=True)
     p.add_argument('--directory',type=Path,default=Path('build/real-nes-vision'));p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--model-profile',choices=['pocket','qwen35','lfm1200'],default='pocket');p.add_argument('--variant',choices=list('ABCDE'),default='A')
+    p.add_argument('--model-profile',choices=['pocket','qwen35','lfm1200','lfm350'],default='pocket');p.add_argument('--variant',choices=list('ABCDEF'),default='A')
     p.add_argument('--fixtures',type=Path);p.add_argument('--holdout-index',type=int,choices=range(20));a=p.parse_args();main(a)

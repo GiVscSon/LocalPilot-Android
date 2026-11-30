@@ -3,7 +3,7 @@ package org.localpilot.shared;
 /** Pure measured-game prompt recipes. Never owns a controller or authorizes input. */
 public final class NesDecisionExperiment {
  private NesDecisionExperiment(){}
- public enum Variant { A, B, C, D, E }
+ public enum Variant { A, B, C, D, E, F }
  /** Exact C recipe accepted by the independent 20-pair evaluation of #198.
   * All other weights, including Pocket, retain A until their own evaluation. */
  public static String productionPrompt(VoidLancerGameState game,String history,String modelSha){
@@ -23,6 +23,20 @@ public final class NesDecisionExperiment {
     "). (-1,-1)=unknown/none. A fires upward; B uses a limited bomb; directions move the ship. "+
     "Choose one available tool; read the actual result. Input ACK is not reward.";
  }
+ /** Diagnostic F: compact, current-state-only action objective for small models.
+  * Never promoted automatically and never alters the legal action set. */
+ public static String compactGoalPrompt(VoidLancerGameState game){
+  if(game==null)throw new IllegalArgumentException("Verified game required");
+  if(game.state()!=1)return game.modelPrompt(null);
+  return "VOID LANCER verified RAM: PLAYING. Goal: earn score while keeping lives. "+
+   "Ship=("+game.x()+","+game.y()+"), lives="+game.lives()+", bombs="+game.bombs()+
+   ", stage="+game.stage()+", score="+game.score()+", kills="+game.kills()+
+   ", shots="+game.shots()+", bullets="+game.bullets()+
+   ", enemy=("+game.enemyX()+","+game.enemyY()+"), hostile=("+game.threatX()+","+game.threatY()+"). "+
+   "(-1,-1) means unknown or absent. A fires upward; directions move; B spends a bomb. "+
+   "WAIT releases all buttons: it does not move or fire. Use it only when useful. "+
+   "Choose one legal tool that advances the goal or protects the ship; return only its JSON.";
+ }
  public record Options(Variant variant,int baseSeed,String caseId,String snapshotSha,
                        String fixedHistory,String historySource){
   public Options {
@@ -36,6 +50,7 @@ public final class NesDecisionExperiment {
   public boolean history(){return variant==Variant.A||variant==Variant.E;}
   public String prompt(VoidLancerGameState game,String ownHistory){
    if(game==null)throw new IllegalArgumentException("Verified game required");
+   if(variant==Variant.F)return compactGoalPrompt(game);
    if(variant!=Variant.C){
     String data=fixedHistory==null?ownHistory:fixedHistory;
     if(fixedHistory!=null)data="Fixture outcomes recorded by the setup policy, not this candidate: "+fixedHistory;
