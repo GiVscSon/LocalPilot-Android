@@ -90,6 +90,59 @@ final class BioLabAndroidAcceptance {
   long t=tick();SystemClock.sleep(900);
   require(tick()==t,"STOP did not freeze real WebView ticks");
  }
+ private void seed(String name)throws Exception{
+  js("document.getElementById('seed').value="+JSONObject.quote(name)
+    +";document.getElementById('seedForm').dispatchEvent(new Event('submit',{cancelable:true}));true");
+ }
+ private void brush(String tool)throws Exception{
+  js("document.querySelector('[data-tool="+tool+"]').click();"
+    +"document.getElementById('world').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}));true");
+ }
+ private int population(JSONObject state)throws Exception{
+  org.json.JSONArray cells=state.getJSONObject("world").getJSONArray("cells");
+  int count=0;for(int i=0;i<cells.length();i++)if(!cells.isNull(i))count++;
+  return count;
+ }
+ private JSONObject ecology()throws Exception{
+  seed("alpha");
+  JSONObject initial=snapshot();int initialPopulation=population(initial);
+  require(initialPopulation>0&&tick()==0,"Seeded initial world invalid");
+  // Actual map keyboard controls apply a brush at the default center (60,38).
+  int center=38*120+60;
+  brush("food");require(snapshot().getJSONObject("world").getJSONArray("food").getDouble(center)==1,"Food tool did not change center");
+  brush("stress");require(snapshot().getJSONObject("world").getJSONArray("hazard").getDouble(center)==1,"Stress tool did not change center");
+  brush("clear");require(snapshot().getJSONObject("world").getJSONArray("hazard").getDouble(center)==0,"Clear stress failed");
+  seed("alpha");require(initial.toString().equals(snapshot().toString()),"Same seed did not recreate exact world");
+  long start=SystemClock.elapsedRealtime();
+  // Step via the real UI handler, using bounded batches to avoid one long JS task.
+  int firstAllStages=-1,maxPopulation=initialPopulation;
+  for(int batch=0;batch<25;batch++){
+   JSONObject reading=new JSONObject(js("(()=>{for(let i=0;i<20;i++)document.getElementById('step').click();"
+     +"const s=window.localpilotBioLabCheckpoint.snapshot().world;"
+     +"const stages=[0,0,0];for(const c of s.cells)if(c)stages[c.stage]++;"
+     +"return {tick:s.time,stages,mutations:s.mutations,events:document.getElementById('events').textContent};})()"));
+   int t=reading.getInt("tick");
+   require(t==(batch+1)*20,"UI batch did not advance exact ticks");
+   org.json.JSONArray stages=reading.getJSONArray("stages");
+   int total=stages.getInt(0)+stages.getInt(1)+stages.getInt(2);
+   maxPopulation=Math.max(maxPopulation,total);
+   String events=reading.getString("events");
+   if(events.contains("Первые клетки")&&events.contains("Первые клеточные группы")){
+    firstAllStages=t;require(reading.getLong("mutations")>0,"No actual mutations");break;
+   }
+  }
+  require(firstAllStages>0&&maxPopulation>initialPopulation,"Natural stage progression or population growth absent");
+  long duration=SystemClock.elapsedRealtime()-start;
+  // Changing native sections must pause the same retained WebView.
+  js("document.getElementById('pause').click();true");
+  click("Обзор");SystemClock.sleep(400);enter();
+  long paused=tick();SystemClock.sleep(900);
+  require(tick()==paused,"Leaving BioLab did not pause the world");
+  return new JSONObject().put("seed","alpha").put("initialPopulation",initialPopulation)
+    .put("peakSampledPopulation",maxPopulation).put("allThreeStagesObservedByTick",firstAllStages)
+    .put("batchElapsedMs",duration).put("batchTicksPerSecond",firstAllStages*1000.0/Math.max(1,duration))
+    .put("foodStressClear",true).put("seedReproducible",true).put("tabPause",true);
+ }
  JSONObject run()throws Exception{
   File dir=runner.getTargetContext().getFilesDir();
   File slot=new File(dir,"biolab-world-v1.bin");
@@ -102,7 +155,8 @@ final class BioLabAndroidAcceptance {
    runner.getTargetContext().startActivity(new Intent(runner.getTargetContext(),HarnessDashboardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
    await(()->dashboard!=null,"Harness did not resume");enter();
    require("true".equals(js("document.documentElement.dataset.biolabReady === 'true'")),"World not ready");
-   js("document.getElementById('seed').value='android-memory-fixture';document.getElementById('seedForm').dispatchEvent(new Event('submit',{cancelable:true}));true");
+   JSONObject ecologyEvidence=ecology();
+   seed("android-memory-fixture");
    long initial=tick();
    js("document.getElementById('step').click();true");
    require(tick()==initial+1,"Step is not exactly one tick");
@@ -138,6 +192,7 @@ final class BioLabAndroidAcceptance {
     .put("realWebView",true).put("networkBlocked",true).put("singleStep",true)
     .put("liveTicks",true).put("globalStop",true).put("nativeSaveRestore",true)
     .put("activityRecreationRestore",true).put("corruptCheckpointRejected",true)
+    .put("ecology",ecologyEvidence)
     .put("savedTick",restored).put("checkpointChars",stored.length())
     .put("processDeathVerified",false).put("physicalDevice",false).put("releaseReady",false);
   }finally{
