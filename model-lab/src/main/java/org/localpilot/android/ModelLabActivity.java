@@ -109,9 +109,14 @@ public final class ModelLabActivity extends Activity {
     cancelConsoleAgent();return; // return to the existing NES game and revoke token
    }
    try{
-    Intent companion=new Intent(Intent.ACTION_MAIN)
-      .setClassName(inUnifiedApk()?getPackageName():"org.localpilot.gamelab",
-        "org.localpilot.gamelab.RetroLibraryActivity")
+    final boolean embedded=inUnifiedApk();
+    Intent companion=new Intent().setClassName(
+      embedded?getPackageName():"org.localpilot.gamelab",
+      "org.localpilot.gamelab.RetroLibraryActivity");
+    // Inside the unified APK this is an ordinary child Activity. Preserve
+    // Harness -> ModelLab -> GameLab -> NES so Back returns to its caller.
+    // Launcher/task flags are only needed for the separate companion app.
+    if(!embedded)companion.setAction(Intent.ACTION_MAIN)
       .addCategory(Intent.CATEGORY_LAUNCHER)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|
         Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
