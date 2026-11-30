@@ -600,9 +600,10 @@ jobs:
           path: real-nes-evidence/
 
   g4-experiment:
-    if: github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[G4-EXPERIMENT]')
+    if: github.event_name == 'pull_request' && (contains(github.event.pull_request.title, '[G4-EXPERIMENT]') || contains(github.event.pull_request.title, '[LFM350-AF]'))
     needs: unified-emulator-build
     uses: ./.github/workflows/localpilot-g4-experiment.yml
     with:
       build_run_id: ${{ format('{0}', github.run_id) }}
       source_sha: ${{ github.sha }}
+      lfm350_only: ${{ contains(github.event.pull_request.title, '[LFM350-AF]') }}

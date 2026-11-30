@@ -90,6 +90,21 @@ class G4EvidenceTests(unittest.TestCase):
   for profile,variant in (('lfm350','C'),('pocket','F'),('qwen35','F'),('lfm1200','F')):
    with self.assertRaises(ValueError):run.validate_diagnostic_selection(profile,variant)
   self.assertNotIn('lfm350',summary.MODELS)
+ def test_targeted_discovery_requires_paired_productive_lfm350(self):
+  reports=[copy.deepcopy(r) for r in self.discovery() if r['identity']['modelProfile']=='pocket' and r['variant'] in ('A','C')]
+  for r in reports:
+   r['identity']['modelProfile']='lfm350'
+   if r['variant']=='C':
+    r['variant']='F'
+    for c in r['cases']:c['variant']='F'
+  self.assertFalse(summary.discover(reports,True)['hasCandidates'])
+  for c in reports[1]['cases']:
+   if c['episode']:c['C']=True;c['scoreDelta']=100
+  result=summary.discover(reports,True)
+  self.assertEqual(len(result['holdoutMatrix']['include']),20)
+  self.assertEqual(result['selections'][0]['variant'],'F')
+  with self.assertRaises(ValueError):summary.discover(reports)
+  with self.assertRaises(ValueError):summary.evaluate(result,[],True)
  def test_incomplete_arm_cannot_select_candidate(self):
   with self.assertRaises(ValueError):summary.discover(self.discovery()[:-1])
  def test_mixed_snapshots_rejected(self):
