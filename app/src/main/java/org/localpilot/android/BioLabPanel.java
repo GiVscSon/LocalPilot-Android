@@ -7,6 +7,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.util.Base64;
 import android.webkit.ValueCallback;
+import android.webkit.ConsoleMessage;
+import android.util.Log;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -31,7 +33,7 @@ import java.util.concurrent.ExecutorService;
  */
 final class BioLabPanel extends LinearLayout {
  static final int PICK_WEIGHTS=6036;
- private static final String ASSET="file:///android_asset/biolab/microcosm.html";
+ private static final String ASSET="https://biolab.localpilot.invalid/microcosm.html";
  private static final int POLICY_BYTES=35120;
  private final Activity host;
  private final ExecutorService worker;
@@ -46,7 +48,7 @@ final class BioLabPanel extends LinearLayout {
   super(host);this.host=host;this.worker=worker;
   setOrientation(VERTICAL);
   status=new TextView(host);status.setTextColor(Color.WHITE);
-  status.setText("Микрокосм · офлайн · симуляция, не PPO-обучение. STOP останавливает мир.");
+  status.setText("Микрокосм · инициализация движка…");
   addView(status,new LayoutParams(-1,-2));
   active=new Button(host);active.setAllCaps(false);
   active.setText("Загрузить активные веса LocalPilot (LPS2)");
@@ -64,25 +66,29 @@ final class BioLabPanel extends LinearLayout {
   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   settings.setJavaScriptCanOpenWindowsAutomatically(false);
   settings.setSupportMultipleWindows(false);
-  settings.setDomStorageEnabled(false);
+  settings.setDomStorageEnabled(true);
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-    if(ASSET.equals(request.getUrl().toString()))return null;
+    // loadDataWithBaseURL delivers the APK document through a main-frame data URL.
+    // Block data subresources and every attempted network/file/content request.
+    if(request.isForMainFrame()&&"data".equals(request.getUrl().getScheme()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",
       java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
    }
    @Override public void onPageFinished(WebView v,String url){
     if(closed||!ASSET.equals(url))return;
-    // A rendered document alone is not proof of world initialization.
-    v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
-     if(closed)return;
-     ready="true".equals(result);active.setEnabled(ready);
-     if(!ready)status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
-    });
+    awaitWorldReady(v,120);
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onConsoleMessage(ConsoleMessage message){
+    if(message.messageLevel()==ConsoleMessage.MessageLevel.ERROR){
+     // Log only the error category and location, not user-provided model or seed data.
+     Log.e("LocalPilotBioLab","JavaScript error at line "+message.lineNumber());
+    }
+    return true;
+   }
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,
       FileChooserParams params){
     if(closed||!ready||chooser!=null){callback.onReceiveValue(null);return true;}
@@ -97,7 +103,30 @@ final class BioLabPanel extends LinearLayout {
    }
   });
   addView(web,new LayoutParams(-1,0,1));
-  web.loadUrl(ASSET);
+  // A stable, dedicated origin gives this one offline page durable DOM storage.
+  // The document is loaded from the APK and every network request is blocked.
+  try(InputStream in=host.getAssets().open("biolab/microcosm.html");
+      java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
+   byte[] buffer=new byte[8192];
+   int count;
+   while((count=in.read(buffer))!=-1)bytes.write(buffer,0,count);
+   web.loadDataWithBaseURL(ASSET,bytes.toString("UTF-8"),"text/html","UTF-8",ASSET);
+  }catch(IOException error){status.setText("STOP: не удалось открыть Микрокосм из APK.");}
+ }
+
+ private void awaitWorldReady(WebView v,int remaining){
+  // The module can initialize after onPageFinished on older Android WebViews.
+  if(closed||ready)return;
+  v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
+   if(closed||ready)return;
+   if("true".equals(result)){
+    ready=true;active.setEnabled(true);
+    status.setText("Микрокосм · Движок готов · офлайн · симуляция, не PPO-обучение.");
+    return;
+   }
+   if(remaining>0)v.postDelayed(()->awaitWorldReady(v,remaining-1),250);
+   else status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
+  });
  }
 
  private void cancelChooser(){
