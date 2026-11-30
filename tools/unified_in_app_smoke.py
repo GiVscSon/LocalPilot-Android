@@ -378,13 +378,23 @@ def verify_native_biolab_blob(blob: bytes, expected_tick: int) -> dict:
     payload = blob[minimum:]
     if hashlib.sha256(payload).digest() != expected_sha:
         raise RuntimeError("Native BioLab checkpoint SHA256 mismatch")
-    data = json.loads(payload.decode("utf-8"))
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (ValueError, UnicodeError) as error:
+        raise RuntimeError("Native BioLab checkpoint invalid UTF8/JSON") from error
+    if not isinstance(data, dict):
+        raise RuntimeError("Native BioLab checkpoint not an object")
     world = data.get("world")
-    if (not isinstance(world, dict) or world.get("format") != "LPBIOLAB1"
+    if (not isinstance(data.get("seed"), str)
+        or not data["seed"].strip()
+        or len(data["seed"]) > 64
+        or not isinstance(data.get("settings"), dict)
+        or not isinstance(world, dict)
+        or world.get("format") != "LPBIOLAB1"
         or type(world.get("engineVersion")) is not int
         or world["engineVersion"] != 1
-        or type(world.get("time")) is not int or
-        world["time"] != expected_tick):
+        or type(world.get("time")) is not int
+        or world["time"] != expected_tick):
         raise RuntimeError("Native BioLab world tick/format mismatch")
     return {"nativeCheckpointSha256": expected_sha.hex(),
             "nativeCheckpointBytes": len(blob), "engineVersion": 1,
