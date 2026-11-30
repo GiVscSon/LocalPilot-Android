@@ -22,9 +22,19 @@ class BioLabIntegration(unittest.TestCase):
                       'setDomStorageEnabled(true)', 'loadDataWithBaseURL(ASSET',
                       'getAssets().open("biolab/microcosm.html")'):
             self.assertIn(token, panel)
-        for token in ('addJavascriptInterface(', 'dispatchGesture(', 'FileOutputStream(',
-                      'pauseTimers('):
+        self.assertEqual(1, panel.count('addJavascriptInterface('))
+        self.assertIn('new BioLabNativeStore(host)', panel)
+        self.assertIn('"LocalPilotBioLabStore"', panel)
+        for token in ('dispatchGesture(', 'FileOutputStream(', 'pauseTimers('):
             self.assertNotIn(token, panel)
+        native = (ROOT / "app/src/main/java/org/localpilot/android/BioLabNativeStore.java").read_text()
+        for token in ('new AtomicFile(', 'MessageDigest.isEqual(', 'readValid(previous)',
+                      'writeAtomic(previous,last)', 'writeAtomic(current,payload)',
+                      '@JavascriptInterface', 'LPBIOLAB_NATIVE1'):
+            self.assertIn(token, native)
+        self.assertEqual(2, native.count('@JavascriptInterface'))
+        self.assertIn("nativeStore.saveCheckpoint(json)", asset)
+        self.assertIn("nativeStore.loadCheckpoint()", asset)
         self.assertIn("dataset.biolabReady='true'", asset)
         self.assertIn("fileRequest++;setRunning(false)", asset)
         self.assertIn("localStorage.setItem(saveKey", asset)
