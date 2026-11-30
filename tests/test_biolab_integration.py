@@ -81,7 +81,22 @@ const b=launch();
 assert.equal(b.world.time,1);
 assert.equal(b.get('status').textContent,'На паузе');
 assert.equal(JSON.stringify(a.world.exportState()),JSON.stringify(b.world.exportState()));
-console.log('BIOLAB_LEGACY_DOM_PASS: real startup, step, save, exact paused restore');
+// Corrupted or stale world data must not prevent startup or overwrite
+// the stored checkpoint. Only explicit save can change persistent state.
+const [key]=[...saved.keys()];
+const original=saved.get(key);
+saved.set(key,'{"format":"LPBIOLAB1","world":"BROKEN"}');
+const c=launch();
+assert.equal(c.document.documentElement.dataset.biolabReady,'true');
+assert.equal(c.world.time,0);
+assert.ok(c.world.cells.some(Boolean));
+assert.equal(c.get('saveStatus').textContent,'Сохранение не удалось прочитать. Открыт новый мир.');
+assert.equal(saved.get(key),'{"format":"LPBIOLAB1","world":"BROKEN"}');
+saved.set(key,original);
+const d=launch();
+assert.equal(d.world.time,1);
+assert.equal(JSON.stringify(d.world.exportState()),JSON.stringify(a.world.exportState()));
+console.log('BIOLAB_LEGACY_DOM_PASS: real startup, step, save, restore, corrupted checkpoint fallback');
 """
         subprocess.run(["node", "-e", js, str(ASSET)], check=True, timeout=60)
 
