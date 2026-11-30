@@ -22,6 +22,8 @@ public class MainActivity extends Activity {
   button(box,"Включить управление",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
   button(box,"Показать панель",()->{PilotService pilot=PilotService.instance;if(pilot==null){toast(CrashDiagnostics.connectionHint(this));return;}pilot.recoverPanel();status.setText(CrashDiagnostics.connectionHint(this));});
   TextView panelHelp=new TextView(this);panelHelp.setText("Панель можно свернуть. STOP всегда остаётся доступным.");box.addView(panelHelp);
+  section(box,"Исследовательская лаборатория");
+  button(box,"🔬 Research Lab · эксперименты и общая база",()->startActivity(new Intent(this,ResearchLabActivity.class)));
   section(box,"02 · Модели и обучение");
   if(BuildConfig.UNIFIED_MODELLAB)
    button(box,"🎮 Harness Console · модели, NES, эпизоды, STOP, GPU",
