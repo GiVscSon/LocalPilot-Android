@@ -53,7 +53,7 @@ class NativeCheckpointProofTest(unittest.TestCase):
 
     def test_reject_invalid_json_even_with_valid_sha(self):
         raw = b'{"seed":'
-        receipt = (b"LPBIOLAB_NATIVE1\\n" + len(raw).to_bytes(4, "big")
+        receipt = (b"LPBIOLAB_NATIVE1\n" + len(raw).to_bytes(4, "big")
                    + hashlib.sha256(raw).digest() + raw)
         with self.assertRaisesRegex(RuntimeError, "invalid UTF8/JSON"):
             device.verify_native_biolab_blob(receipt, 17)
