@@ -17,8 +17,10 @@ public final class CaptureAcceptanceFixtureActivity extends Activity {
    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   getWindow().setDecorFitsSystemWindows(false);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-  getWindow().getAttributes().layoutInDisplayCutoutMode=
+  WindowManager.LayoutParams attributes=getWindow().getAttributes();
+  attributes.layoutInDisplayCutoutMode=
    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+  getWindow().setAttributes(attributes);
   setContentView(new Surface());hideSystemBars();
  }
  @Override public void onWindowFocusChanged(boolean focused){
@@ -32,10 +34,20 @@ public final class CaptureAcceptanceFixtureActivity extends Activity {
    getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
  }
  private final class Surface extends View {
-  final Paint paint=new Paint();int touches;
+  final Paint paint=new Paint();int touches;boolean committed;
   Surface(){super(CaptureAcceptanceFixtureActivity.this);
    setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);setClickable(true);updateMarker();}
-  void updateMarker(){setContentDescription("LOCALPILOT_CAPTURE_ACCEPTANCE secure="
+  @Override protected void onAttachedToWindow(){
+   super.onAttachedToWindow();
+   // A focused accessibility tree can precede the first compositor frame.
+   // Publish the exact acceptance marker only after the fixture frame commit.
+   getViewTreeObserver().registerFrameCommitCallback(()->post(()->{
+    if(!isAttachedToWindow())return;
+    committed=true;updateMarker();
+   }));
+   invalidate();
+  }
+  void updateMarker(){setContentDescription((committed?"LOCALPILOT_CAPTURE_ACCEPTANCE":"LOCALPILOT_CAPTURE_PENDING")+" secure="
    +getIntent().getBooleanExtra("secure",false)+" touches="+touches);}
   @Override public void onDraw(Canvas canvas){
    int[] colors={0xffdf3b36,0xff38b76b,0xff335dde,0xffe8ba34};
