@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.AtomicFile;
@@ -26,7 +25,7 @@ public final class ResearchLabActivity extends Activity {
     private static final int BG = 0xff10151d, TEXT = 0xffe8f1f1, MUTED = 0xff9eb1bf, GREEN = 0xff74e6b9;
     private static final String[] KEYS = {"popTicks","final","stressPopTicks","diversity"};
     private static final String[] LABELS = {"Интегральная численность","Конечная популяция","Стрессовая численность","Разнообразие родословных"};
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout body, chart;
     private TextView notice, source;
     private EditText endpoint;
@@ -123,7 +122,7 @@ public final class ResearchLabActivity extends Activity {
     }
     private static String checkedText(JSONObject j,String key,int max)throws JSONException{
         Object v=j.get(key);
-        if(!(v instanceof String)||((String)v).isBlank()||((String)v).length()>max)throw new JSONException("Invalid "+key);
+        if(!(v instanceof String)||((String)v).trim().isEmpty()||((String)v).length()>max)throw new JSONException("Invalid "+key);
         return (String)v;
     }
     private static Double number(JSONObject j,String key)throws JSONException{
@@ -201,5 +200,5 @@ public final class ResearchLabActivity extends Activity {
         if(shown==0)label(chart,"Нет измерений этой метрики",14,MUTED);
         label(chart,e.optString("status"),13,MUTED);
     }
-    @Override protected void onDestroy(){disposed=true;worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){disposed=true;super.onDestroy();}
 }
