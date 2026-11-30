@@ -7,6 +7,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.util.Base64;
 import android.webkit.ValueCallback;
+import android.webkit.ConsoleMessage;
+import android.util.Log;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -46,7 +48,7 @@ final class BioLabPanel extends LinearLayout {
   super(host);this.host=host;this.worker=worker;
   setOrientation(VERTICAL);
   status=new TextView(host);status.setTextColor(Color.WHITE);
-  status.setText("Микрокосм · офлайн · симуляция, не PPO-обучение. STOP останавливает мир.");
+  status.setText("Микрокосм · инициализация движка…");
   addView(status,new LayoutParams(-1,-2));
   active=new Button(host);active.setAllCaps(false);
   active.setText("Загрузить активные веса LocalPilot (LPS2)");
@@ -76,10 +78,17 @@ final class BioLabPanel extends LinearLayout {
    }
    @Override public void onPageFinished(WebView v,String url){
     if(closed||!ASSET.equals(url))return;
-    awaitWorldReady(v,20);
+    awaitWorldReady(v,120);
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onConsoleMessage(ConsoleMessage message){
+    if(message.messageLevel()==ConsoleMessage.MessageLevel.ERROR){
+     // Log only the error category and location, not user-provided model or seed data.
+     Log.e("LocalPilotBioLab","JavaScript error at line "+message.lineNumber());
+    }
+    return true;
+   }
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,
       FileChooserParams params){
     if(closed||!ready||chooser!=null){callback.onReceiveValue(null);return true;}
@@ -110,7 +119,11 @@ final class BioLabPanel extends LinearLayout {
   if(closed||ready)return;
   v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
    if(closed||ready)return;
-   if("true".equals(result)){ready=true;active.setEnabled(true);return;}
+   if("true".equals(result)){
+    ready=true;active.setEnabled(true);
+    status.setText("Микрокосм · Движок готов · офлайн · симуляция, не PPO-обучение.");
+    return;
+   }
    if(remaining>0)v.postDelayed(()->awaitWorldReady(v,remaining-1),250);
    else status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
   });
