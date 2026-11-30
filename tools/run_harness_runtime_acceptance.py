@@ -22,6 +22,30 @@ def validate(e):
     for name in ('inputAuthorityConsumed','nativeInferencePerformed','physicalDevice','releaseReady'):
         if e.get(name) is not False:raise RuntimeError('False inference/device claim: '+name)
 
+def validate_biolab(e):
+    b=e.get('bioLabAndroid')
+    if not isinstance(b,dict) or b.get('result')!='ANDROID_BIOLAB_MEMORY_PASS':
+        raise RuntimeError('Missing actual Android BioLab memory evidence')
+    for name in ('realWebView','networkBlocked','singleStep','liveTicks','globalStop',
+                 'nativeSaveRestore','activityRecreationRestore','corruptCheckpointRejected'):
+        if b.get(name) is not True:raise RuntimeError('Missing BioLab proof: '+name)
+    for name in ('processDeathVerified','physicalDevice','releaseReady'):
+        if b.get(name) is not False:raise RuntimeError('Unsupported BioLab claim: '+name)
+    ecology=b.get('ecology')
+    if not isinstance(ecology,dict) or ecology.get('seed')!='alpha':
+        raise RuntimeError('Missing deterministic BioLab ecology evidence')
+    for name in ('foodStressClear','seedReproducible','tabPause'):
+        if ecology.get(name) is not True:raise RuntimeError('Missing ecology proof: '+name)
+    for name in ('savedTick','checkpointChars'):
+        if type(b.get(name)) is not int or b[name]<=0:raise RuntimeError('Invalid BioLab measurement: '+name)
+    for name in ('initialPopulation','peakSampledPopulation','allThreeStagesObservedByTick','batchElapsedMs'):
+        if type(ecology.get(name)) is not int or ecology[name]<=0:raise RuntimeError('Invalid ecology measurement: '+name)
+    if ecology['peakSampledPopulation']<=ecology['initialPopulation'] or ecology['allThreeStagesObservedByTick']>500:
+        raise RuntimeError('Population growth/stage progression not proven')
+    speed=ecology.get('batchTicksPerSecond')
+    if type(speed) not in (int,float) or not 0<speed<100000:
+        raise RuntimeError('Invalid WebView timing measurement')
+
 def main(apk, test_apk, output):
     if '1' not in [command('adb','shell','getprop',key).strip() for key in ('ro.kernel.qemu','ro.boot.qemu')]:
         raise RuntimeError('Isolated AVD required')
@@ -30,11 +54,12 @@ def main(apk, test_apk, output):
         if json.loads(z.read('assets/localpilot-source.json'))['sourceSha']!=source:raise RuntimeError('App and test source differ')
     command('adb','install','-r',str(apk),timeout=90)
     command('adb','install','-r','-t',str(test_apk),timeout=90)
-    raw=command('adb','shell','am','instrument','-w',PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation',timeout=150)
+    raw=command('adb','shell','am','instrument','-w',PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation',timeout=300)
     output.parent.mkdir(parents=True,exist_ok=True);(output.parent/'instrumentation.txt').write_text(raw)
     prefix='INSTRUMENTATION_RESULT: evidence_json='
     evidence=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
     validate(evidence)
+    validate_biolab(evidence)
     evidence.update(sourceSha=source,apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),testApkSha256=hashlib.sha256(test_apk.read_bytes()).hexdigest(),api=int(command('adb','shell','getprop','ro.build.version.sdk').strip()))
     output.write_text(json.dumps(evidence,indent=2)+'\n')
     print('APPLICATION_RUNTIME_ANDROID_CONTRACT_PASS '+json.dumps(evidence))
