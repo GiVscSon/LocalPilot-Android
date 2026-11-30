@@ -108,8 +108,15 @@ public final class BioLabNativeStore {
    out.write(checksum(payload));
    out.write(payload);
    out.flush();
+   // AtomicFile.finishWrite may log a failed sync/rename without throwing.
+   // Require a successful sync and an independently validated read-back.
+   file.getFD().sync();
    target.finishWrite(file);
    file=null;
+   byte[] committed=readValid(target);
+   if(committed==null||!MessageDigest.isEqual(payload,committed)){
+    throw new IOException("Checkpoint commit verification failed");
+   }
   }finally{
    if(file!=null)target.failWrite(file);
   }
