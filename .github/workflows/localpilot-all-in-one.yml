@@ -33,6 +33,8 @@ on:
       - 'tests/nes_ai_action_smoke.cjs'
       - 'tests/nes_controller_framehold.cjs'
       - 'tests/test_harness_runtime_acceptance.py'
+      - 'tests/test_biolab_cold_process.py'
+      - 'tests/test_biolab_evidence_gate.py'
       - 'tests/NesModelHost*.java'
       - 'tests/NesAgentTools*.java'
       - 'tools/harness_student_candidate_evaluation.py'
@@ -157,6 +159,8 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_modellab_cancel_verifier.py' -v
           python3 -m unittest discover -s tests -p 'test_model_lab_preset_ui.py' -v
           python3 -m unittest discover -s tests -p 'test_harness_runtime_acceptance.py' -v
+          python3 -m unittest discover -s tests -p 'test_biolab_cold_process.py' -v
+          python3 -m unittest discover -s tests -p 'test_biolab_evidence_gate.py' -v
           python3 -m unittest discover -s tests -p 'test_g2_visible_saf.py' -v
           python3 -m unittest discover -s tests -p 'test_native_inference_optimization.py' -v
           c++ -std=c++17 -Wall -Wextra -Werror tests/native_controller_format_test.cpp -o /tmp/localpilot-native-controller-format-test
