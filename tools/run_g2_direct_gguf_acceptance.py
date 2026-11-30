@@ -41,10 +41,18 @@ def click_exact(label, package=None, editable=False, button=False):
 
 def picker_select_fixture(filename=FIXTURE_NAME):
     """Navigate observed DocumentsUI controls, never inject a result URI."""
-    xml=ui.dump_ui()
-    nodes=list(ET.fromstring(xml).iter('node'))
-    if not any('documentsui' in n.get('package','') for n in nodes):
-        raise RuntimeError('System SAF picker is not foreground')
+    # SAF launch is asynchronous. Wait for a fresh, real picker hierarchy;
+    # never re-tap the launching button or synthesize a document result.
+    deadline=time.monotonic()+15
+    while True:
+        xml=ui.dump_ui()
+        nodes=list(ET.fromstring(xml).iter('node'))
+        packages={n.get('package','') for n in nodes}
+        if packages & {'com.android.documentsui','com.google.android.documentsui'}:
+            break
+        if time.monotonic()>=deadline:
+            raise RuntimeError('System SAF picker is not foreground; observed packages: '+str(sorted(packages)))
+        time.sleep(.25)
     if not any(n.get('text')==filename for n in nodes):
         # AOSP DocumentsUI may initially show Recents or the last root.
         roots=next((n.get('content-desc') for n in nodes
