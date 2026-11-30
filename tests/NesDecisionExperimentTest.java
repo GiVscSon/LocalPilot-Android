@@ -31,6 +31,15 @@ public final class NesDecisionExperimentTest {
   refuses(()->new NesDecisionExperiment.Options(NesDecisionExperiment.Variant.A,-1,"a","a".repeat(64),null,""));
   refuses(()->new NesDecisionExperiment.Options(NesDecisionExperiment.Variant.A,42,"../a","a".repeat(64),null,""));
   refuses(()->new NesDecisionExperiment.Options(NesDecisionExperiment.Variant.A,42,"a","UNKNOWN",null,""));
+  var f=new NesDecisionExperiment.Options(NesDecisionExperiment.Variant.F,42,"f","a".repeat(64),null,"");
+  String compact=f.prompt(game,history);
+  check(f.phaseGrammar()&&!f.history(),"F keeps phase grammar and omits history");
+  check(compact.contains("score=100")&&compact.contains("enemy=(90,80)")&&compact.contains("hostile=(100,170)"),"F preserves measured state");
+  check(compact.contains("WAIT releases all buttons")&&!compact.contains("scoreDelta")&&!compact.contains("nes_press"),"F explains idle without forcing a tool");
+  check(compact.equals(f.prompt(game,"WAIT:PIXELS_DIFFER scoreDelta=0; ")), "F cannot echo prior idle loops");
+  var menu=new VoidLancerGameState(0,0,0,0,0,0,0,0,0,0);
+  check(f.prompt(menu,history).equals(menu.modelPrompt(null)),"F preserves menu semantics");
+  check(NesDecisionExperiment.productionPrompt(game,history,"85e32858daafad55b7bcd6b97a1343ee0661188e8036f9862d14d6b563142f50").equals(a.prompt(game,history)),"F is never production-promoted without independent evidence");
   var c=new NesDecisionExperiment.Options(NesDecisionExperiment.Variant.C,42,"c","a".repeat(64),null,"");
   check(NesDecisionExperiment.productionPrompt(game,history,"57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf").equals(c.prompt(game,history)),"Qwen uses the exact held-out winner");
   check(NesDecisionExperiment.productionPrompt(game,history,"2ea801949d760cdf1a2cc04a54262c22c3c0c54f0769d57760c9adeb0e59233f").equals(c.prompt(game,history)),"LFM1200 uses the exact held-out winner");

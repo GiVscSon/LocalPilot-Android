@@ -8,6 +8,9 @@ on:
       source_sha:
         type: string
         required: true
+      lfm350_only:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       build_run_id:
@@ -16,6 +19,10 @@ on:
       source_sha:
         description: Exact tested40-character merge/source SHA, also used in artifact names
         required: true
+      lfm350_only:
+        description: Run only targeted LFM350 A/F comparison
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -83,8 +90,8 @@ jobs:
         # E1 primary cohort: Pocket first; Qwen/LFM1200 are productive controls.
         # LFM350 has 0 verified goals in 15 discovery episodes in #198.
         # Keep it in ordinary acceptance/diagnostics, not costly candidate ranking.
-        model: [pocket, qwen35, lfm1200]
-        variant: [A, B, C, D, E]
+        model: ${{ fromJSON(inputs.lfm350_only && '["lfm350"]' || '["pocket","qwen35","lfm1200"]') }}
+        variant: ${{ fromJSON(inputs.lfm350_only && '["A","F"]' || '["A","B","C","D","E"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,7 +147,7 @@ jobs:
           pattern: G4-cases-*-${{ inputs.source_sha }}
           path: reports
       - id: select
-        run: python3 tools/summarize_g4_experiment.py discovery --reports reports --output selection/discovery.json --github-output "$GITHUB_OUTPUT"
+        run: python3 tools/summarize_g4_experiment.py discovery --reports reports --output selection/discovery.json --github-output "$GITHUB_OUTPUT" ${{ inputs.lfm350_only && '--lfm350-only' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -209,7 +216,7 @@ jobs:
         with:
           pattern: G4-holdout-*-${{ inputs.source_sha }}
           path: reports
-      - run: python3 tools/summarize_g4_experiment.py holdout --reports reports --discovery selection/discovery.json --output evaluation/evaluation.json
+      - run: python3 tools/summarize_g4_experiment.py holdout --reports reports --discovery selection/discovery.json --output evaluation/evaluation.json ${{ inputs.lfm350_only && '--lfm350-only' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
