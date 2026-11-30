@@ -6,7 +6,6 @@ import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -28,7 +27,7 @@ import java.security.NoSuchAlgorithmException;
  * verified state when the new active file is corrupted/interrupted.
  * Deep World.fromState validation still runs in the JS world on import.
  */
-final class BioLabNativeStore {
+public final class BioLabNativeStore {
  private static final byte[] MAGIC="LPBIOLAB_NATIVE1\n".getBytes(StandardCharsets.US_ASCII);
  private static final int SHA_BYTES=32;
  private static final int MAX_PAYLOAD=8*1024*1024;
