@@ -70,10 +70,12 @@ function launch(nativeBridge=null) {
     ['radius','6'],['speed','1']])get(id).value=value;
   const document={getElementById:get,createElement:element,
     querySelectorAll:()=>[],addEventListener(){},documentElement:{dataset:{}}};
-  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),\n    removeItem:key=>saved.delete(key)};
+  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),
+    removeItem:key=>saved.delete(key)};
   const run = new Function('window','document','localStorage','crypto','performance',
     'requestAnimationFrame','atob','btoa',script+'\nreturn {world,seed};');
-  const result=run(nativeBridge?{LocalPilotBioLabStore:nativeBridge}:undefined,\n    document,storage,{getRandomValues:a=>{a[0]=12345;return a}},
+  const result=run(nativeBridge?{LocalPilotBioLabStore:nativeBridge}:undefined,
+    document,storage,{getRandomValues:a=>{a[0]=12345;return a}},
     {now:()=>0},()=>{},atob,btoa);
   return {get,document,...result};
 }
