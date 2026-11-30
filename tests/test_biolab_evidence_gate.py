@@ -44,4 +44,21 @@ class BioLabEvidenceGate(unittest.TestCase):
                 e["bioLabAndroid"]["ecology"][field]=value
                 with self.assertRaises(RuntimeError):validate_biolab(e)
 
+class UnifiedNavigationContract(unittest.TestCase):
+    def test_embedded_gamelab_is_child_not_launcher_task(self):
+        root=Path(__file__).resolve().parents[1]
+        source=(root/"model-lab/src/main/java/org/localpilot/android/ModelLabActivity.java").read_text()
+        route=source.split('button(col,"Вернуться к консольным эмуляторам · NES"',1)[1].split('nesStatus=line',1)[0]
+        self.assertIn('final boolean embedded=inUnifiedApk();',route)
+        self.assertIn('Intent companion=new Intent().setClassName(',route)
+        self.assertIn('if(!embedded)companion.setAction(Intent.ACTION_MAIN)',route)
+        self.assertNotIn('new Intent(Intent.ACTION_MAIN)',route)
+        self.assertLess(route.index('if(!embedded)'),route.index('FLAG_ACTIVITY_NEW_TASK'))
+        self.assertIn('startActivity(companion);',route)
+        # Existing device smoke must still exercise real Back transitions.
+        smoke=(root/"tools/unified_in_app_smoke.py").read_text()
+        back='adb("shell", "input", "keyevent", "KEYCODE_BACK")'
+        for activity in ('GAMELAB','MODEL','DASH','MAIN'):
+            self.assertIn(back+'\n    wait_activity('+activity+')',smoke)
+
 if __name__=="__main__":unittest.main()
