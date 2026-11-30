@@ -26,6 +26,20 @@ class BioLabIntegration(unittest.TestCase):
         self.assertIn("dataset.biolabReady='true'", asset)
         self.assertIn("fileRequest++;setRunning(false)", asset)
 
+    def test_native_world_storage_is_bounded_and_isolated(self):
+        panel = (ROOT / "app/src/main/java/org/localpilot/android/BioLabPanel.java").read_text()
+        store = (ROOT / "app/src/main/java/org/localpilot/android/BioLabWorldStore.java").read_text()
+        for token in ('"Сохранить мир"', '"Восстановить мир"', 'if(ready)restoreCheckpoint()',
+                      'window.localpilotBioLabCheckpoint.snapshot()', 'worldStore.save(payload)',
+                      'worldStore.load()', 'JSONObject.quote(payload)', 'ticket!=revision'):
+            self.assertIn(token, panel)
+        for token in ('new AtomicFile', 'MAX_BYTES=8*1024*1024', 'file.startWrite()',
+                      'file.finishWrite(stream)', 'file.failWrite(stream)', 'SHA-256',
+                      'MessageDigest.isEqual', 'in.readFully(bytes)', 'biolab-world-v1.bin'):
+            self.assertIn(token, store)
+        for token in ('localpilot_vault', 'student-homebrew', 'WebView', 'addJavascriptInterface'):
+            self.assertNotIn(token, store)
+
     def test_real_js_core_and_checkpoint(self):
         js = r"""
 const assert = require('node:assert/strict');
@@ -37,8 +51,8 @@ const script = html.split('<script type="module">')[1].split('</script>')[0];
 new Function(script);
 const marker = 'const byId=id=>document.getElementById(id);';
 assert.equal(script.split(marker).length, 2);
-const {World,seededRandom,getDefaultPolicy,parsePolicy,POLICY_BYTES,STARTER_LPS2,DEFAULT_POLICY_SHA256} =
-  new Function(script.split(marker)[0] + '\nreturn {World,seededRandom,getDefaultPolicy,parsePolicy,POLICY_BYTES,STARTER_LPS2,DEFAULT_POLICY_SHA256};')();
+const {World,seededRandom,getDefaultPolicy,parsePolicy,POLICY_BYTES,STARTER_LPS2,DEFAULT_POLICY_SHA256,readWorldSession} =
+  new Function(script.split(marker)[0] + '\nreturn {World,seededRandom,getDefaultPolicy,parsePolicy,POLICY_BYTES,STARTER_LPS2,DEFAULT_POLICY_SHA256,readWorldSession};')();
 const bytes = Buffer.from(STARTER_LPS2,'base64');
 assert.equal(POLICY_BYTES,35120);
 assert.equal(bytes.length,POLICY_BYTES);
@@ -101,6 +115,20 @@ const custom=new World(seededRandom('custom-policy'),parsePolicy(altered));
 assert.equal(custom.exportState().policy,altered.toString('base64'));
 assert.equal(World.fromState(custom.exportState()).exportState().policy,altered.toString('base64'));
 assert.throws(()=>new World().exportState());
+// The session layer restores the exact policy, seed and non-default environment.
+const session={format:'LPBIOLAB_SESSION1',seed:'custom-policy',config:{food:17,stress:89,mutation:3},world:custom.exportState()};
+const reopened=readWorldSession(JSON.parse(JSON.stringify(session)));
+assert.equal(reopened.seed,session.seed);
+assert.deepEqual(reopened.config,session.config);
+assert.equal(JSON.stringify(reopened.world.exportState()),JSON.stringify(custom.exportState()));
+const resumedConfig=Object.fromEntries(Object.entries(reopened.config).map(([k,v])=>[k,v/100]));
+for(let i=0;i<80;i++){custom.step(resumedConfig);reopened.world.step(resumedConfig);}
+assert.equal(JSON.stringify(reopened.world.exportState()),JSON.stringify(custom.exportState()));
+for(const invalid of [{...session,seed:''},{...session,format:'unknown'},{...session,config:{...session.config,food:101}},
+  {...session,config:{...session.config,stress:2.5}},{...session,world:{...session.world,rngState:1.5}}]){
+  assert.throws(()=>readWorldSession(invalid));
+}
+console.log('BIOLAB_SESSION_PASS: seed, configuration, custom weights, deterministic continuation, invalid rejection');
 console.log('BIOLAB_STATE_PASS: two 1000-tick continuations, malformed rejection, policy provenance');
 
 console.log('BIOLAB_HOST_PASS: deterministic worlds, stages, real inference, strict LPS2');
