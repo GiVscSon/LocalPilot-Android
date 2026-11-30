@@ -503,6 +503,15 @@ def verify(apk: Path, output: Path) -> dict:
         raise RuntimeError("Global STOP did not reach the idle NES coordinator")
     checks.append({"name": "workspace_visible_stop_reaches_idle_nes", "status": "PASS"})
     tap_text("Обзор", swipes=0)
+    # A tab switch may retain the prior scroll offset on a compact phone.
+    # Search both directions through visible UI, never launch ModelLab directly.
+    for _ in range(6):
+        if target_bounds(dump_ui(), "Открыть ModelLab") is not None:
+            break
+        width, height = screen_size()
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * .28)),
+            str(width // 2), str(int(height * .78)), "280")
+        time.sleep(.35)
 
     tap_text("Открыть ModelLab")
     wait_activity(MODEL)
