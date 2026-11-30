@@ -24,7 +24,6 @@ def binary_receipt(tick=17, fmt="LPBIOLAB1"):
 class NativeCheckpointProofTest(unittest.TestCase):
     def test_valid_exact_tick_and_sha(self):
         outcome = device.verify_native_biolab_blob(binary_receipt(), 17)
-        self.assertEqual("LPBIOLAB1", "LPBIOLAB1")
         self.assertEqual(17, outcome["savedTick"])
         self.assertEqual(64, len(outcome["nativeCheckpointSha256"]))
         self.assertGreater(outcome["nativeCheckpointBytes"], 50)
@@ -51,6 +50,13 @@ class NativeCheckpointProofTest(unittest.TestCase):
     def test_reject_incomplete_binary(self):
         with self.assertRaisesRegex(RuntimeError, "truncated"):
             device.verify_native_biolab_blob(b"LPBIOLAB_NATIVE1\n", 17)
+
+    def test_reject_invalid_json_even_with_valid_sha(self):
+        raw = b'{"seed":'
+        receipt = (b"LPBIOLAB_NATIVE1\\n" + len(raw).to_bytes(4, "big")
+                   + hashlib.sha256(raw).digest() + raw)
+        with self.assertRaisesRegex(RuntimeError, "invalid UTF8/JSON"):
+            device.verify_native_biolab_blob(receipt, 17)
 
     def test_reject_non_world_data(self):
         with self.assertRaisesRegex(RuntimeError, "tick/format"):
