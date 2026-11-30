@@ -45,10 +45,12 @@
 #modelFile::file-selector-button{font:inherit;color:inherit;background:#26233a;border:1px solid #403951;border-radius:6px;padding:6px;margin-right:6px;cursor:pointer}
 #modelStatus:not(:empty){margin:6px 0}
 #defaultModel{margin-top:6px}
+/* Fit the primary controls inside the short WebView below the native Harness header. */
+@media(max-width:760px),(max-height:520px){header{height:38px;padding:0 8px}.brand span{display:none}.intro{display:none}main{padding:6px 8px 12px}.panel{padding:8px}.panel-head{margin-bottom:4px}.toolbar{margin-top:4px;gap:5px}.toolbar button{padding:9px 8px;min-height:38px}.toolbar label{margin-left:0}}
 </style>
 </head>
 <body>
-<header><div class="brand"><span aria-hidden="true">✳</span> МИКРОКОСМ</div><div class="live" id="status">Симуляция активна</div></header>
+<header><div class="brand"><span aria-hidden="true">✳</span> МИКРОКОСМ</div><div class="live paused" id="status">Инициализация…</div></header>
 <main>
   <section class="intro">
     <div class="eyebrow">ЭВОЛЮЦИОННАЯ ЛАБОРАТОРИЯ</div>
@@ -60,10 +62,10 @@
       <section class="panel habitat">
         <div class="panel-head"><h2>Микромир</h2><span id="tick">Такт 0</span></div>
         <div class="toolbar">
-          <button type="button" id="pause">Пауза</button>
-          <button type="button" id="step" aria-label="Один такт симуляции">Шаг</button>
-          <button type="button" id="saveWorld">Сохранить мир</button>
-          <button type="button" id="reset">Повторить мир</button>
+          <button type="button" id="pause" disabled>Пауза</button>
+          <button type="button" id="step" disabled aria-label="Один такт симуляции">Шаг</button>
+          <button type="button" id="saveWorld" disabled>Сохранить мир</button>
+          <button type="button" id="reset" disabled>Повторить мир</button>
           <label for="speed">Скорость</label>
           <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
         </div>
@@ -1333,7 +1335,8 @@ function showWorld(nextSeed,nextWorld){
   hover=null;
   stroke=null;
   keyboardCursor=center();
-  byId('events').replaceChildren();
+  // WebView 83 (Android 11 factory image) lacks Element.replaceChildren.
+  byId('events').textContent='';
   byId('seed').value=seed;
   setText('activeSeed','Текущий код: '+seed);
   recordPopulation();
@@ -1541,6 +1544,7 @@ resetWorld(seed);
 restoreExperiment();
 setTool(tool);
 setRunning(false);
+for(const id of ['pause','step','saveWorld','reset'])byId(id).disabled=false;
 document.documentElement.dataset.biolabReady='true';
 function animate(now){
   if(running&&now-last>=95/Number(byId('speed').value)){step();last=now;}
