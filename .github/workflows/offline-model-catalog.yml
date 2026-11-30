@@ -8,6 +8,8 @@ on:
     paths:
       - 'app/**'
       - 'tools/bundle_optional_models.py'
+      - 'tools/retry_gradle_registry.py'
+      - 'tests/test_retry_gradle_registry.py'
       - 'tools/bundle_embedded_gguf.py'
       - '.github/workflows/offline-model-catalog.yml'
       - 'tests/LocalModelCatalogVerify.java'
@@ -83,9 +85,13 @@ jobs:
         run: |
           set -euo pipefail
           free -h
-          ./gradlew --no-daemon --max-workers=1 --no-parallel \
-            -Dorg.gradle.jvmargs="-Xmx5120m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-            -PbundleLocalModelCatalog=true :app:assembleDebug
+          python3 -m unittest discover -s tests -p 'test_retry_gradle_registry.py' -v
+          # Only Maven/Gradle registry HTTP 429/5xx retries; compile/test errors
+          # remain terminal and a subsequent actual successful build is required.
+          python3 tools/retry_gradle_registry.py --backoff 60,180 -- \
+            ./gradlew --no-daemon --max-workers=1 --no-parallel \
+              -Dorg.gradle.jvmargs="-Xmx5120m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+              -PbundleLocalModelCatalog=true :app:assembleDebug
       - name: Verify complete offline models, JNI, APK and signature
         shell: bash
         run: |

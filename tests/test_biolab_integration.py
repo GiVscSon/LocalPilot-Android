@@ -18,13 +18,87 @@ class BioLabIntegration(unittest.TestCase):
         for token in ('setBlockNetworkLoads(true)', 'setAllowFileAccess(false)',
                       'setAllowContentAccess(false)', 'setAllowUniversalAccessFromFileURLs(false)',
                       'student-homebrew-v1.weights.bin', 'POLICY_BYTES=35120',
-                      'new FileInputStream(file)', 'localpilot-import', 'localpilot-stop'):
+                      'new FileInputStream(file)', 'localpilot-import', 'localpilot-stop',
+                      'setDomStorageEnabled(true)', 'loadDataWithBaseURL(ASSET',
+                      'getAssets().open("biolab/microcosm.html")'):
             self.assertIn(token, panel)
         for token in ('addJavascriptInterface(', 'dispatchGesture(', 'FileOutputStream(',
                       'pauseTimers('):
             self.assertNotIn(token, panel)
         self.assertIn("dataset.biolabReady='true'", asset)
         self.assertIn("fileRequest++;setRunning(false)", asset)
+        self.assertIn("localStorage.setItem(saveKey", asset)
+        self.assertIn("World.fromState(data.world)", asset)
+        self.assertIn("restoreExperiment();\nsetTool", asset)
+
+    def test_legacy_dom_start_step_save_restore(self):
+        # Execute the shipped script in a deliberately older DOM surface.
+        # This is host-side compatibility evidence, not Android acceptance.
+        js = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const html = fs.readFileSync(process.argv[1], 'utf8');
+const script = html.split('<script type="module">')[1].split('</script>')[0];
+const saved = new Map();
+function launch() {
+  const elements = new Map();
+  const painter = new Proxy({
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})
+  }, {get:(target,key)=>target[key]??(()=>{})});
+  // No Element.replaceChildren API, as on legacy WebView.
+  function element(){
+    return {textContent:'',innerHTML:'',value:'',disabled:true,hidden:false,
+      width:280,height:74,dataset:{},style:{setProperty(){}},
+      classList:{toggle(){}},lastElementChild:{textContent:''},
+      append(){},setAttribute(){},addEventListener(){},getContext(){return painter}};
+  }
+  const get=id=>{
+    if(!elements.has(id))elements.set(id,element());
+    return elements.get(id);
+  };
+  for(const [id,value] of [['food','52'],['stress','26'],['mutation','55'],
+    ['radius','6'],['speed','1']])get(id).value=value;
+  const document={getElementById:get,createElement:element,
+    querySelectorAll:()=>[],addEventListener(){},documentElement:{dataset:{}}};
+  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+  const run = new Function('document','localStorage','crypto','performance',
+    'requestAnimationFrame','atob','btoa',script+'\nreturn {world,seed};');
+  const result=run(document,storage,{getRandomValues:a=>{a[0]=12345;return a}},
+    {now:()=>0},()=>{},atob,btoa);
+  return {get,document,...result};
+}
+const a=launch();
+assert.equal(a.document.documentElement.dataset.biolabReady,'true');
+assert.equal(a.get('step').disabled,false);
+assert.equal(a.world.time,0);
+assert.ok(a.world.cells.some(Boolean));
+a.get('step').onclick();
+assert.equal(a.world.time,1);
+assert.equal(a.get('tick').textContent,'Такт 1');
+a.get('saveWorld').onclick();
+assert.ok(saved.size>0);
+const b=launch();
+assert.equal(b.world.time,1);
+assert.equal(b.get('status').textContent,'На паузе');
+assert.equal(JSON.stringify(a.world.exportState()),JSON.stringify(b.world.exportState()));
+// Corrupted or stale world data must not prevent startup or overwrite
+// the stored checkpoint. Only explicit save can change persistent state.
+const [key]=[...saved.keys()];
+const original=saved.get(key);
+saved.set(key,'{"format":"LPBIOLAB1","world":"BROKEN"}');
+const c=launch();
+assert.equal(c.document.documentElement.dataset.biolabReady,'true');
+assert.equal(c.world.time,0);
+assert.ok(c.world.cells.some(Boolean));
+assert.equal(c.get('saveStatus').textContent,'Сохранение не удалось прочитать. Открыт новый мир.');
+assert.equal(saved.get(key),'{"format":"LPBIOLAB1","world":"BROKEN"}');
+saved.set(key,original);
+const d=launch();
+assert.equal(d.world.time,1);
+assert.equal(JSON.stringify(d.world.exportState()),JSON.stringify(a.world.exportState()));
+console.log('BIOLAB_LEGACY_DOM_PASS: real startup, step, save, restore, corrupted checkpoint fallback');
+"""
+        subprocess.run(["node", "-e", js, str(ASSET)], check=True, timeout=60)
 
     def test_real_js_core_and_checkpoint(self):
         js = r"""
