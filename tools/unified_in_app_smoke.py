@@ -163,7 +163,7 @@ def write_failure_diagnostics(output: Path, error: Exception) -> None:
         ("focus", ("shell", "dumpsys", "window")),
         ("activity", ("shell", "dumpsys", "activity", "activities")),
         ("crashes", ("shell", "logcat", "-d", "-t", "250", "-s",
-                     "AndroidRuntime:E", "UiAutomator:E", "ActivityTaskManager:E")),
+                     "AndroidRuntime:E", "UiAutomator:E", "ActivityTaskManager:E", "LocalPilotBioLab:E")),
     ):
         try:
             value = adb(*args, timeout=20)
@@ -341,6 +341,19 @@ def microcosm_tick(xml: str) -> int | None:
     return None
 
 
+def wait_microcosm_ready() -> None:
+    # A static "Такт 0" in the HTML is not evidence of a live world.
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        xml = dump_ui()
+        if target_bounds(xml, "Движок готов") is not None:
+            return
+        if target_bounds(xml, "вычислительное ядро Микрокосма не инициализировалось") is not None:
+            raise RuntimeError("Microcosm WebView initialization failed")
+        time.sleep(.4)
+    raise RuntimeError("Microcosm engine did not report readiness")
+
+
 def wait_microcosm_tick(expected: int | None = None) -> int:
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
@@ -354,6 +367,7 @@ def wait_microcosm_tick(expected: int | None = None) -> int:
 def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
     """Use the shipped WebView controls, then force-stop only the emulator test app."""
     tap_text("Микрокосм", swipes=0)
+    wait_microcosm_ready()
     initial_tick = wait_microcosm_tick()
     tap_text("Один такт симуляции")
     saved_tick = wait_microcosm_tick(initial_tick + 1)
@@ -371,6 +385,7 @@ def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
         raise RuntimeError("Microcosm restart did not replace the process")
     tap_harness_and_verify()
     tap_text("Микрокосм", swipes=0)
+    wait_microcosm_ready()
     wait_microcosm_tick(saved_tick)
     if target_bounds(dump_ui(), "Продолжить") is None:
         scroll_up()
