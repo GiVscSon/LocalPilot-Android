@@ -209,6 +209,14 @@ def tap_text(label: str, swipes: int = 6) -> None:
         xml = dump_ui()
         bounds = target_bounds(xml, label)
         if bounds is not None:
+            # UiAutomator can sample a moving ScrollView during fling/layout.
+            # Require a second fresh hierarchy with the same target coordinates
+            # before injecting a tap; never substitute a direct activity launch.
+            time.sleep(.35)
+            confirmed = dump_ui()
+            if target_bounds(confirmed, label) != bounds:
+                continue
+            xml = confirmed
             if label == "Harness Console":
                 LAST_HARNESS_UI = xml if len(xml) <= 131072 else ""
                 HARNESS_NAVIGATION.append({"event": "fresh_harness_tap", "point": list(bounds),
