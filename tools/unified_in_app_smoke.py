@@ -3,7 +3,8 @@
 
 Runs only on an isolated Android emulator, never on a physical phone.
 Does not enable Accessibility, use model weights, claim model output correctness,
-perform game gestures, access private files or certify a stable release.
+perform game gestures or certify a stable release. Reads only the newly
+created fixed-path app-private BioLab test checkpoint on an isolated emulator.
 """
 from __future__ import annotations
 
@@ -208,6 +209,14 @@ def tap_text(label: str, swipes: int = 6) -> None:
         xml = dump_ui()
         bounds = target_bounds(xml, label)
         if bounds is not None:
+            # UiAutomator can sample a moving ScrollView during fling/layout.
+            # Require a second fresh hierarchy with the same target coordinates
+            # before injecting a tap; never substitute a direct activity launch.
+            time.sleep(.35)
+            confirmed = dump_ui()
+            if target_bounds(confirmed, label) != bounds:
+                continue
+            xml = confirmed
             if label == "Harness Console":
                 LAST_HARNESS_UI = xml if len(xml) <= 131072 else ""
                 HARNESS_NAVIGATION.append({"event": "fresh_harness_tap", "point": list(bounds),
@@ -364,6 +373,69 @@ def wait_microcosm_tick(expected: int | None = None) -> int:
     raise RuntimeError("Microcosm did not expose the expected world tick: " + str(expected))
 
 
+def verify_native_biolab_blob(blob: bytes, expected_tick: int) -> dict:
+    """Verify an actual LPBIOLAB_NATIVE1 envelope; no raw world bytes in JSON."""
+    magic = b"LPBIOLAB_NATIVE1\n"
+    minimum = len(magic) + 4 + 32
+    if len(blob) < minimum or blob[:len(magic)] != magic:
+        raise RuntimeError("Native BioLab checkpoint magic absent or truncated")
+    size = int.from_bytes(blob[len(magic):len(magic)+4], "big")
+    if not 0 < size <= 8 * 1024 * 1024 or len(blob) != minimum + size:
+        raise RuntimeError("Native BioLab checkpoint length mismatch")
+    expected_sha = blob[len(magic)+4:minimum]
+    payload = blob[minimum:]
+    if hashlib.sha256(payload).digest() != expected_sha:
+        raise RuntimeError("Native BioLab checkpoint SHA256 mismatch")
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (ValueError, UnicodeError) as error:
+        raise RuntimeError("Native BioLab checkpoint invalid UTF8/JSON") from error
+    if not isinstance(data, dict):
+        raise RuntimeError("Native BioLab checkpoint not an object")
+    world = data.get("world")
+    if (not isinstance(data.get("seed"), str)
+        or not data["seed"].strip()
+        or len(data["seed"]) > 64
+        or not isinstance(data.get("settings"), dict)
+        or not isinstance(world, dict)
+        or world.get("format") != "LPBIOLAB1"
+        or type(world.get("engineVersion")) is not int
+        or world["engineVersion"] != 1
+        or type(world.get("time")) is not int
+        or world["time"] != expected_tick):
+        raise RuntimeError("Native BioLab world tick/format mismatch")
+    return {"nativeCheckpointSha256": expected_sha.hex(),
+            "nativeCheckpointBytes": len(blob), "engineVersion": 1,
+            "savedTick": expected_tick}
+
+
+def read_biolab_native_receipt(expected_tick: int) -> dict:
+    """Read only our emulator test package's known private world path."""
+    path = "files/biolab-checkpoints/current.lpbiolab"
+    command = ["adb", "exec-out", "run-as", PACKAGE, "cat", path]
+    for attempt in range(3):
+        try:
+            completed = subprocess.run(command, capture_output=True,
+                                       timeout=20, check=False)
+        except subprocess.TimeoutExpired:
+            if attempt < 2:
+                time.sleep(1)
+                continue
+            raise RuntimeError("BioLab private checkpoint ADB timeout")
+        if completed.returncode == 0:
+            if not 0 < len(completed.stdout) <= 8*1024*1024+100:
+                raise RuntimeError("BioLab checkpoint missing or too large")
+            return verify_native_biolab_blob(completed.stdout, expected_tick)
+        note = completed.stderr.decode("utf-8", "replace")[-180:].lower()
+        if attempt < 2 and any(x in note for x in
+                               ("offline", "closed", "transport", "device not found")):
+            time.sleep(1)
+            continue
+        raise RuntimeError("BioLab checkpoint not verified on device: ADB exit=" +
+                           str(completed.returncode) + " error=" + note[:120])
+    raise RuntimeError("BioLab checkpoint not verified")
+
+
 def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
     """Use the shipped WebView controls, then force-stop only the emulator test app."""
     tap_text("Микрокосм", swipes=0)
@@ -377,6 +449,8 @@ def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
         if target_bounds(dump_ui(), "Мир сохранён") is None:
             raise RuntimeError("Microcosm did not report a successful save")
 
+    native_proof = read_biolab_native_receipt(saved_tick)
+
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/" + MAIN)
     wait_activity(MAIN)
@@ -387,12 +461,15 @@ def verify_microcosm_persistence(process: str) -> tuple[dict, str]:
     tap_text("Микрокосм", swipes=0)
     wait_microcosm_ready()
     wait_microcosm_tick(saved_tick)
+    if read_biolab_native_receipt(saved_tick) != native_proof:
+        raise RuntimeError("BioLab native checkpoint changed during app restart")
     if target_bounds(dump_ui(), "Продолжить") is None:
         scroll_up()
         if target_bounds(dump_ui(), "Продолжить") is None:
             raise RuntimeError("Microcosm did not show the paused control after restore")
     return ({"name": "microcosm_world_restores_after_process_restart", "status": "PASS",
-             "savedTick": saved_tick, "restoredPaused": True}, restarted_process)
+             "savedTick": saved_tick, "restoredPaused": True,
+             "nativeAtomicCheckpoint": native_proof}, restarted_process)
 
 
 def verify(apk: Path, output: Path) -> dict:
@@ -434,6 +511,15 @@ def verify(apk: Path, output: Path) -> dict:
         raise RuntimeError("Global STOP did not reach the idle NES coordinator")
     checks.append({"name": "workspace_visible_stop_reaches_idle_nes", "status": "PASS"})
     tap_text("Обзор", swipes=0)
+    # A tab switch may retain the prior scroll offset on a compact phone.
+    # Search both directions through visible UI, never launch ModelLab directly.
+    for _ in range(6):
+        if target_bounds(dump_ui(), "Открыть ModelLab") is not None:
+            break
+        width, height = screen_size()
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * .28)),
+            str(width // 2), str(int(height * .78)), "280")
+        time.sleep(.35)
 
     tap_text("Открыть ModelLab")
     wait_activity(MODEL)

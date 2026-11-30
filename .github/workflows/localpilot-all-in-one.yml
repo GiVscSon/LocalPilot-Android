@@ -50,6 +50,9 @@ on:
       - 'tests/test_nes_autoplay_resume_acceptance.py'
       - 'tests/test_harness_student_device_acceptance.py'
       - 'tests/test_unified_in_app_smoke.py'
+      - 'tests/test_biolab_integration.py'
+      - 'tests/test_biolab_native_receipt.py'
+      - 'app/src/main/java/org/localpilot/android/BioLabNativeStore.java'
       - 'tests/test_localpilot_all_in_one.py'
       - 'tests/test_harness_single_panel.py'
       - 'tests/test_harness_live_cycle.py'
@@ -132,6 +135,8 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_verify_g0_chain.py' -v
           python3 -m unittest discover -s tests -p 'test_android_elf.py' -v
           python3 -m unittest discover -s tests -p 'test_unified_in_app_smoke.py' -v
+          python3 -m unittest discover -s tests -p 'test_biolab_integration.py' -v
+          python3 -m unittest discover -s tests -p 'test_biolab_native_receipt.py' -v
           python3 -m unittest discover -s tests -p 'test_harness_student_device_acceptance.py' -v
           python3 -m unittest discover -s tests -p 'test_harness_student_candidate_evaluation.py' -v
           python3 -m unittest discover -s tests -p 'test_nes_autoplay_resume_acceptance.py' -v

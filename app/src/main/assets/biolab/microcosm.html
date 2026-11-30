@@ -1506,10 +1506,18 @@ byId('defaultModel').onclick=()=>{
 };
 
 const saveKey='localpilot-biolab-save-v1';
+// On Android use the fixed-path, atomic LPBIOLAB1 private store. In the
+// standalone browser research copy, preserve the original localStorage.
+const nativeStore=typeof window==='object'&&window.LocalPilotBioLabStore;
 function saveExperiment(){
   try{
     const settings=Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)]));
-    localStorage.setItem(saveKey,JSON.stringify({seed,settings,world:world.exportState()}));
+    const json=JSON.stringify({seed,settings,world:world.exportState()});
+    if(nativeStore){
+      if(nativeStore.saveCheckpoint(json)!=='OK')throw new Error('Native checkpoint not committed');
+    }else{
+      localStorage.setItem(saveKey,json);
+    }
     setText('saveStatus','Мир сохранён · такт '+number.format(world.time));
   }catch{
     setText('saveStatus','Не удалось сохранить мир в хранилище приложения.');
@@ -1518,7 +1526,11 @@ function saveExperiment(){
 
 function restoreExperiment(){
   try{
-    const saved=localStorage.getItem(saveKey);
+    const stored=nativeStore?nativeStore.loadCheckpoint():null;
+    // One-time migration of a previously verified WebView snapshot, if no
+    // valid native checkpoint is present. Failed import keeps the old bytes.
+    const legacy=stored===null?localStorage.getItem(saveKey):null;
+    const saved=stored===null?legacy:stored;
     if(saved===null)return;
     const data=JSON.parse(saved);
     if(typeof data.seed!=='string'||!data.seed.trim()||data.seed.length>64||
@@ -1534,6 +1546,11 @@ function restoreExperiment(){
     setText('modelName','Веса из сохранённого мира');
     byId('defaultModel').hidden=false;
     setText('saveStatus','Мир восстановлен · такт '+number.format(world.time));
+    if(nativeStore&&stored===null&&legacy!==null){
+      try{
+        if(nativeStore.saveCheckpoint(saved)==='OK')localStorage.removeItem(saveKey);
+      }catch{/* migration failures never erase a validated, active world */}
+    }
   }catch{
     setText('saveStatus','Сохранение не удалось прочитать. Открыт новый мир.');
   }

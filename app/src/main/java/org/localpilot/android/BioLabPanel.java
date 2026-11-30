@@ -27,9 +27,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 
-/** Offline, read-only view of the existing Microcosm experiment.
- * No Javascript bridge, no network, no Android/NES input or trainer.
- * The original LPS2 parser validates shape and all floats before activation.
+/** Offline Microcosm panel with a tightly scoped private checkpoint bridge.
+ * The only Javascript bridge can save/load LPBIOLAB1, never Android/NES input,
+ * arbitrary paths, model activation or training. No network is permitted.
+ * LPS2 shapes/floats are checked before simulation activation.
  */
 final class BioLabPanel extends LinearLayout {
  static final int PICK_WEIGHTS=6036;
@@ -67,6 +68,9 @@ final class BioLabPanel extends LinearLayout {
   settings.setJavaScriptCanOpenWindowsAutomatically(false);
   settings.setSupportMultipleWindows(false);
   settings.setDomStorageEnabled(true);
+  // Fixed-path, bounded and checksum-validated checkpoint only. The packaged
+  // offline HTML is the sole loaded document; all external navigation blocked.
+  web.addJavascriptInterface(new BioLabNativeStore(host),"LocalPilotBioLabStore");
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){

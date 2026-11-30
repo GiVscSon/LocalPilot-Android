@@ -22,14 +22,36 @@ class BioLabIntegration(unittest.TestCase):
                       'setDomStorageEnabled(true)', 'loadDataWithBaseURL(ASSET',
                       'getAssets().open("biolab/microcosm.html")'):
             self.assertIn(token, panel)
-        for token in ('addJavascriptInterface(', 'dispatchGesture(', 'FileOutputStream(',
-                      'pauseTimers('):
+        self.assertEqual(1, panel.count('addJavascriptInterface('))
+        self.assertIn('new BioLabNativeStore(host)', panel)
+        self.assertIn('"LocalPilotBioLabStore"', panel)
+        for token in ('dispatchGesture(', 'FileOutputStream(', 'pauseTimers('):
             self.assertNotIn(token, panel)
+        native = (ROOT / "app/src/main/java/org/localpilot/android/BioLabNativeStore.java").read_text()
+        for token in ('new AtomicFile(', 'MessageDigest.isEqual(', 'readValid(previous)',
+                      'writeAtomic(previous,last)', 'writeAtomic(current,payload)',
+                      '@JavascriptInterface', 'LPBIOLAB_NATIVE1'):
+            self.assertIn(token, native)
+        self.assertEqual(2, native.count('@JavascriptInterface'))
+        self.assertIn("nativeStore.saveCheckpoint(json)", asset)
+        self.assertIn("nativeStore.loadCheckpoint()", asset)
         self.assertIn("dataset.biolabReady='true'", asset)
         self.assertIn("fileRequest++;setRunning(false)", asset)
         self.assertIn("localStorage.setItem(saveKey", asset)
         self.assertIn("World.fromState(data.world)", asset)
         self.assertIn("restoreExperiment();\nsetTool", asset)
+
+    def test_native_commit_requires_verified_readback(self):
+        # Source contract: successful AtomicFile.finishWrite alone is not a receipt.
+        native = (ROOT / "app/src/main/java/org/localpilot/android/BioLabNativeStore.java").read_text()
+        write = native.split("private static void writeAtomic(", 1)[1].split("private static byte[] readValid(", 1)[0]
+        self.assertLess(write.index("file.getFD().sync()"), write.index("target.finishWrite(file)"))
+        self.assertLess(write.index("target.finishWrite(file)"), write.index("readValid(target)"))
+        self.assertIn("committed==null||!MessageDigest.isEqual(payload,committed)", write)
+        self.assertIn('throw new IOException("Checkpoint commit verification failed")', write)
+        save = native.split("public synchronized String saveCheckpoint(", 1)[1].split("public synchronized String loadCheckpoint(", 1)[0]
+        self.assertLess(save.index("writeAtomic(previous,last)"), save.index("writeAtomic(current,payload)"))
+        self.assertLess(save.index("writeAtomic(current,payload)"), save.index('return "OK"'))
 
     def test_legacy_dom_start_step_save_restore(self):
         # Execute the shipped script in a deliberately older DOM surface.
@@ -40,7 +62,7 @@ const fs = require('node:fs');
 const html = fs.readFileSync(process.argv[1], 'utf8');
 const script = html.split('<script type="module">')[1].split('</script>')[0];
 const saved = new Map();
-function launch() {
+function launch(nativeBridge=null) {
   const elements = new Map();
   const painter = new Proxy({
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})
@@ -60,10 +82,12 @@ function launch() {
     ['radius','6'],['speed','1']])get(id).value=value;
   const document={getElementById:get,createElement:element,
     querySelectorAll:()=>[],addEventListener(){},documentElement:{dataset:{}}};
-  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
-  const run = new Function('document','localStorage','crypto','performance',
+  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),
+    removeItem:key=>saved.delete(key)};
+  const run = new Function('window','document','localStorage','crypto','performance',
     'requestAnimationFrame','atob','btoa',script+'\nreturn {world,seed};');
-  const result=run(document,storage,{getRandomValues:a=>{a[0]=12345;return a}},
+  const result=run(nativeBridge?{LocalPilotBioLabStore:nativeBridge}:undefined,
+    document,storage,{getRandomValues:a=>{a[0]=12345;return a}},
     {now:()=>0},()=>{},atob,btoa);
   return {get,document,...result};
 }
@@ -96,7 +120,31 @@ saved.set(key,original);
 const d=launch();
 assert.equal(d.world.time,1);
 assert.equal(JSON.stringify(d.world.exportState()),JSON.stringify(a.world.exportState()));
-console.log('BIOLAB_LEGACY_DOM_PASS: real startup, step, save, restore, corrupted checkpoint fallback');
+// Native path: import the prior valid browser checkpoint, preserve its
+// exact world, then only accept an actual committed atomic save result.
+const nativeBridge={
+  payload:null,
+  saveCheckpoint(value){this.payload=value;return 'OK';},
+  loadCheckpoint(){return this.payload;}
+};
+const migrated=launch(nativeBridge);
+assert.equal(migrated.world.time,1);
+assert.equal(nativeBridge.payload,original);
+assert.equal(saved.has(key),false);
+migrated.get('step').onclick();
+migrated.get('saveWorld').onclick();
+const throughNative=launch(nativeBridge);
+assert.equal(throughNative.world.time,2);
+assert.equal(JSON.stringify(throughNative.world.exportState()),
+             JSON.stringify(migrated.world.exportState()));
+const committed=nativeBridge.payload;
+nativeBridge.saveCheckpoint=()=> 'IO_ERROR';
+throughNative.get('step').onclick();
+throughNative.get('saveWorld').onclick();
+assert.equal(throughNative.get('saveStatus').textContent,
+             'Не удалось сохранить мир в хранилище приложения.');
+assert.equal(nativeBridge.payload,committed);
+console.log('BIOLAB_LEGACY_DOM_PASS: old WebView startup, native migration, atomic commit receipt, corruption fallback');
 """
         subprocess.run(["node", "-e", js, str(ASSET)], check=True, timeout=60)
 
