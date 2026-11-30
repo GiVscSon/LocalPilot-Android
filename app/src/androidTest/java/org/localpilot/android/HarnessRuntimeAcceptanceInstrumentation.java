@@ -83,6 +83,7 @@ public final class HarnessRuntimeAcceptanceInstrumentation extends Instrumentati
      "Duplicate inference replaced owner or STOP admitted a response");
    require(!h.hasPending()&&!h.actionInFlight(),"STOP restored input authority");
    verifyLibraryContracts((NesModelHost)app,shared,h);
+   evidence.put("bioLabAndroid",new BioLabAndroidAcceptance(this).run());
    evidence.put("schema","localpilot-application-runtime-contract-v1").put("result","ANDROID_CONTRACT_PASS")
     .put("sameEngineAcrossActivityRecreation",true).put("sameCatalogAcrossScreens",true)
     .put("missingModelFailsClosed",true).put("inputAuthorityConsumed",false)

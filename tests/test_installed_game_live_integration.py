@@ -20,6 +20,25 @@ class InstalledGameLiveIntegration(unittest.TestCase):
   self.assertIn("if(selectedProfile<4){startVisualArcade(ArcadeProfile.values()[selectedProfile]);return;}",service)
   self.assertIn("new Intent(this,JumperCaptureConsentActivity.class)",service)
   self.assertIn("dispatchGesture",service)
+ def test_unconfigured_external_route_requires_explicit_choice_without_input(self):
+  service=read("app/src/main/java/org/localpilot/android/PilotService.java")
+  route=service.split("private void awaitInstalledTarget(",1)[1].split("private void startAutomaticGame(",1)[0]
+  blocked=route.split("if(route!=InstalledGameRoute.State.PROFILE_CONFIGURED)",1)[1].split('note="Игра выбрана: "+label+" · профиль сохранён',1)[0]
+  self.assertIn("permit.revoke();",blocked)
+  self.assertIn("InstalledGameRoute.explanation(route);update();return;",blocked)
+  self.assertNotIn("startPickedProfile()",blocked)
+  self.assertNotIn("chooseProfile(",blocked)
+  manual=service.split("private void chooseProfile(){",1)[1].split("private void chooseProfile(String expectedPackage,int expectedWindow)",1)[0]
+  self.assertIn("chooseProfile(expected,window);",manual)
+  self.assertLess(manual.index('stop("Выберите механику игры",false);'),manual.index("awaitProfileWindow(gate.epoch(),SystemClock.elapsedRealtime()+2000);"))
+  self.assertIn("if(epoch!=gate.epoch()||destroying)return;",manual)
+  self.assertIn("if(unlocked()&&SystemClock.elapsedRealtime()<until)",manual)
+  self.assertIn("handler.postDelayed(()->awaitProfileWindow(epoch,until),150);return;",manual)
+  self.assertLess(manual.index("if(expected==null)"),manual.index("chooseProfile(expected,window);"))
+  menu=service.split("private void chooseProfile(String expectedPackage,int expectedWindow)",1)[1].split("private void nameLearningGame()",1)[0]
+  self.assertLess(menu.index("expectedWindow==focused.getWindowId()"),menu.index('getSharedPreferences("game-profiles"'))
+  self.assertIn("expectedPackage.equals(String.valueOf(focused.getPackageName()))",menu)
+  self.assertIn('if(!same){stop("Окно игры изменилось',menu)
  def test_shared_dashboard_shows_real_service_state_and_stops_both(self):
   dashboard=read("app/src/main/java/org/localpilot/android/HarnessDashboardActivity.java")
   self.assertIn("new Intent(this,GamePickerActivity.class)",dashboard)

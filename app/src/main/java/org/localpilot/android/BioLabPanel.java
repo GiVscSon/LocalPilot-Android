@@ -37,13 +37,16 @@ final class BioLabPanel extends LinearLayout {
  private final ExecutorService worker;
  private final WebView web;
  private final TextView status;
- private final Button active;
+ private final Button active,saveWorld,restoreWorld;
+ private final BioLabWorldStore worldStore;
+ private boolean worldBusy;
  private ValueCallback<Uri[]> chooser;
  private boolean ready,closed;
  private long revision;
 
  BioLabPanel(Activity host,ExecutorService worker){
   super(host);this.host=host;this.worker=worker;
+  worldStore=new BioLabWorldStore(host.getFilesDir());
   setOrientation(VERTICAL);
   status=new TextView(host);status.setTextColor(Color.WHITE);
   status.setText("Микрокосм · офлайн · симуляция, не PPO-обучение. STOP останавливает мир.");
@@ -52,8 +55,18 @@ final class BioLabPanel extends LinearLayout {
   active.setText("Загрузить активные веса LocalPilot (LPS2)");
   active.setEnabled(false);active.setOnClickListener(v->importActive());
   addView(active,new LayoutParams(-1,-2));
+  LinearLayout memory=new LinearLayout(host);
+  memory.setOrientation(HORIZONTAL);
+  saveWorld=new Button(host);saveWorld.setAllCaps(false);saveWorld.setText("Сохранить мир");
+  restoreWorld=new Button(host);restoreWorld.setAllCaps(false);restoreWorld.setText("Восстановить мир");
+  saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
+  saveWorld.setOnClickListener(v->saveCheckpoint());
+  restoreWorld.setOnClickListener(v->restoreCheckpoint());
+  memory.addView(saveWorld,new LayoutParams(0,-2,1));
+  memory.addView(restoreWorld,new LayoutParams(0,-2,1));
+  addView(memory,new LayoutParams(-1,-2));
 
-  web=new WebView(host);web.setBackgroundColor(0xff10101b);
+  web=new WebView(host);web.setBackgroundColor(0xff10101b);web.setVisibility(INVISIBLE);
   WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);
   settings.setBlockNetworkLoads(true);
@@ -77,15 +90,16 @@ final class BioLabPanel extends LinearLayout {
     // A rendered document alone is not proof of world initialization.
     v.evaluateJavascript("document.documentElement.dataset.biolabReady === 'true'",result->{
      if(closed)return;
-     ready="true".equals(result);active.setEnabled(ready);
-     if(!ready)status.setText("STOP: вычислительное ядро Микрокосма не инициализировалось.");
+     ready="true".equals(result);
+     if(ready)restoreCheckpoint();
+     else finishWorld("STOP: вычислительное ядро Микрокосма не инициализировалось.");
     });
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,
       FileChooserParams params){
-    if(closed||!ready||chooser!=null){callback.onReceiveValue(null);return true;}
+    if(closed||!ready||worldBusy||chooser!=null){callback.onReceiveValue(null);return true;}
     chooser=callback;++revision;
     Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
       .addCategory(Intent.CATEGORY_OPENABLE);
@@ -98,6 +112,64 @@ final class BioLabPanel extends LinearLayout {
   });
   addView(web,new LayoutParams(-1,0,1));
   web.loadUrl(ASSET);
+ }
+
+ private void finishWorld(String message){
+  worldBusy=false;
+  active.setEnabled(ready);saveWorld.setEnabled(ready);restoreWorld.setEnabled(ready);
+  web.setVisibility(VISIBLE);
+  if(message!=null)status.setText(message);
+ }
+
+ private boolean beginWorld(String message){
+  if(closed||!ready||worldBusy||chooser!=null)return false;
+  worldBusy=true;
+  active.setEnabled(false);saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
+  status.setText(message);return true;
+ }
+
+ private void saveCheckpoint(){
+  if(!beginWorld("Сохраняю мир LPBIOLAB1…"))return;
+  long ticket=++revision;
+  web.evaluateJavascript("window.localpilotBioLabCheckpoint.snapshot()",payload->{
+   if(closed||ticket!=revision)return;
+   if(payload==null||payload.length()>BioLabWorldStore.MAX_BYTES||!payload.startsWith("{")){
+    finishWorld("Не удалось получить состояние мира. Старое сохранение не изменено.");return;
+   }
+   worker.execute(()->{
+    String message;
+    try{
+     JSONObject envelope=new JSONObject(payload);
+     if(!"LPBIOLAB_SESSION1".equals(envelope.getString("format")))throw new IOException("session format");
+     worldStore.save(payload);
+     message="Мир сохранён во внутренней памяти. Симуляция на паузе.";
+    }catch(Exception failure){message="Сохранение не выполнено. Проверьте свободное место.";}
+    final String result=message;
+    host.runOnUiThread(()->{if(!closed&&ticket==revision)finishWorld(result);});
+   });
+  });
+ }
+
+ private void restoreCheckpoint(){
+  if(!beginWorld("Проверяю локальное сохранение…"))return;
+  long ticket=++revision;
+  web.setVisibility(INVISIBLE);
+  web.evaluateJavascript("document.dispatchEvent(new Event('localpilot-stop'));",null);
+  worker.execute(()->{
+   String saved=null,error=null;
+   try{saved=worldStore.load();}
+   catch(IOException|RuntimeException invalid){error="Сохранение повреждено. Текущий мир не заменён.";}
+   final String payload=saved,problem=error;
+   host.runOnUiThread(()->{
+    if(closed||ticket!=revision)return;
+    if(problem!=null){finishWorld(problem);return;}
+    if(payload==null){finishWorld("Сохранённого мира пока нет. Можно начать новый эксперимент.");return;}
+    web.evaluateJavascript("window.localpilotBioLabCheckpoint.restore(JSON.parse("+JSONObject.quote(payload)+"))",result->{
+     if(closed||ticket!=revision)return;
+     finishWorld("true".equals(result)?"Мир восстановлен. Нажмите Продолжить для эволюции.":"Сохранение несовместимо. Текущий мир не заменён.");
+    });
+   });
+  });
  }
 
  private void cancelChooser(){
@@ -127,7 +199,7 @@ final class BioLabPanel extends LinearLayout {
  private interface Source {InputStream open() throws IOException;}
 
  private void load(String name,Source source){
-  if(closed||!ready)return;
+  if(closed||!ready||worldBusy)return;
   long ticket=++revision;
   status.setText("Читаю копию LPS2. Активные веса NES не изменяются.");
   worker.execute(()->{
@@ -163,7 +235,7 @@ final class BioLabPanel extends LinearLayout {
   web.onPause();
  }
  void resumeView(){if(!closed)web.onResume();}
- void stopSimulation(){++revision;cancelChooser();pauseSimulation();}
+ void stopSimulation(){++revision;cancelChooser();pauseSimulation();if(!closed)finishWorld("STOP: симуляция на паузе.");}
  void close(){
   if(closed)return;
   ++revision;closed=true;cancelChooser();
