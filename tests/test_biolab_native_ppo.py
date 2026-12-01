@@ -47,6 +47,7 @@ public class BioLabPpoSmoke {
   if(args.length==2){Files.write(Path.of(args[1]),BioLabNativePolicy.compute(model,()->false));return;}
   String before=model.sha256();
   List<BioLabPpoReplay.Trajectory> ts=new ArrayList<>();
+  List<BioLabLpbt2Store.Record> diagnostic=new ArrayList<>();
   int n=0;
   try(DataInputStream in=new DataInputStream(Files.newInputStream(Path.of(args[1])))){
    int count=in.readInt();
@@ -56,7 +57,13 @@ public class BioLabPpoSmoke {
     for(int i=0;i<len;i++){
      long tick=in.readLong();float[] obs=vector(in,64);int mask=in.readInt();
      float[] offsets=vector(in,6);int action=in.readInt();double lp=in.readDouble();
-     ss.add(new BioLabPpoReplay.Step(tick,obs,mask,offsets,action,lp,in.readFloat(),in.readFloat()));
+     float critic=in.readFloat(),reward=in.readFloat();
+     int colony=in.readInt(),role=in.readInt();float[] probs=vector(in,6);
+     var forward=BioLabPpoReplay.forward(model,obs,mask,offsets);
+     for(int a=0;a<6;a++)if(Math.abs(probs[a]-forward.probs()[a])>2e-6)throw new AssertionError("native distribution");
+     ss.add(new BioLabPpoReplay.Step(tick,obs,mask,offsets,action,lp,critic,reward));
+     diagnostic.add(new BioLabLpbt2Store.Record(Math.toIntExact(tick),Math.toIntExact(id),colony,role,
+       mask,action,dead&&i==len-1,true,false,0,Arrays.copyOf(obs,6),offsets,new float[6],probs,(float)lp,critic,reward));
     }
     float[] next=dead?null:vector(in,64);int mask=dead?0:in.readInt();
     float[] offsets=dead?null:vector(in,6);
@@ -83,6 +90,28 @@ public class BioLabPpoSmoke {
   var pair=List.of(new BioLabPpoReplay.Trajectory(1,List.of(terminal),true,null,0,null),new BioLabPpoReplay.Trajectory(2,List.of(terminal),true,null,0,null));
   var gae=BioLabPpoReplay.computeTargets(model,new BioLabPpoReplay.Batch(BioLabPpoReplay.CONTRACT,before,pair),cfg);
   for(float a:gae.rawAdvantages())if(Math.abs(a-(-1-fp.value()))>1e-6)throw new AssertionError("cross-cell GAE");
+  File privateDir=Path.of(args[2]).getParent().getParent().getParent().getParent().resolve("research-fixture").toFile();
+  if(!privateDir.mkdirs())throw new IOException("isolated fixture");
+  var receipt=BioLabResearchMemory.append(privateDir,model.toBytes(),diagnostic,()->false);
+  var store=new BioLabLpbt2Store(privateDir);
+  long length=store.logFile().length();
+  if(receipt.sessionId()!=1||receipt.written()!=n||receipt.totalRecords()!=n)throw new AssertionError("LPBT2 receipt");
+  var persisted=store.readAllChunks();
+  if(persisted.size()!=1||persisted.get(0).isPpoEligible()||persisted.get(0).isAdaptersFrozen()||
+    persisted.get(0).records().size()!=n||
+    !Arrays.equals(persisted.get(0).policySha256(),BioLabLpbt2Store.sha256(model.toBytes())))throw new AssertionError("LPBT2 domain/provenance");
+  for(int i=0;i<n;i++){
+    var a=diagnostic.get(i);var b=persisted.get(0).records().get(i);
+    if(a.tick!=b.tick||a.lineageId!=b.lineageId||a.colonyId!=b.colonyId||a.roleId!=b.roleId||
+       a.terminal!=b.terminal||a.oldLogProb!=b.oldLogProb||a.criticValue!=b.criticValue||
+       !Arrays.equals(a.probs6(),b.probs6())||b.frozenSnapshot)throw new AssertionError("LPBT2 readback");
+  }
+  try{BioLabResearchMemory.append(privateDir,model.toBytes(),diagnostic,()->true);throw new AssertionError("STOP write");}
+  catch(java.util.concurrent.CancellationException expected){}
+  if(store.logFile().length()!=length)throw new AssertionError("STOP mutated journal");
+  var reopened=BioLabResearchMemory.append(privateDir,model.toBytes(),diagnostic,()->false);
+  if(reopened.sessionId()!=2||reopened.totalRecords()!=2L*n)throw new AssertionError("session persistence");
+  System.out.println("BIOLAB_RESEARCH_LPBT2_HOST_PASS realTransitions="+n+" stored="+reopened.totalRecords()+" autoActivate=false ppoEligible=false");
   Path output=Path.of(args[2]);
   try{BioLabPpoTrainer.updateBioLabCandidate(model,batch,output.resolveSibling("wrong-name.bin"),cfg);throw new AssertionError("unsafe path");}catch(IOException expected){}
   try{BioLabPpoTrainer.updateBioLabCandidate(model,batch,output,cfg,()->true);throw new AssertionError("STOP");}catch(IllegalStateException expected){}
@@ -119,7 +148,7 @@ class BioLabPpoSmoke(unittest.TestCase):
                     pack("q?i",tr["id"],tr["terminal"],len(tr["steps"]))
                     for s in tr["steps"]:
                         pack("q",s["tick"]);vec(s["obs"]);pack("i",s["mask"]);vec(s["offset"])
-                        pack("idff",s["action"],s["logp"],s["value"],s["reward"])
+                        pack("idffii",s["action"],s["logp"],s["value"],s["reward"],s["colonyId"],s["roleId"]);vec(s["probs"])
                     if not tr["terminal"]:
                         b=tr["bootstrap"];vec(b["obs"]);pack("i",b["mask"]);vec(b["offset"])
             candidate=d/"biolab/models/candidates/biolab-smoke.lps2"
