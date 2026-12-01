@@ -102,6 +102,23 @@ def cold_process_acceptance(directory):
     after=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
     return validate_cold_pair(before,after,pid,True)
 
+def research_acceptance(directory):
+    instrument=PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation'
+    raw=command('adb','shell','am','instrument','-w','-e','mode','biolab-research',instrument,timeout=360)
+    (directory/'biolab-research.txt').write_text(raw)
+    prefix='INSTRUMENTATION_RESULT: evidence_json='
+    evidence=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
+    if evidence.get('result')!='ANDROID_BIOLAB_RESEARCH_PASS':
+        raise RuntimeError('Research UI acceptance failed: '+str(evidence.get('error','UNKNOWN')))
+    for field in ('realWebView','connectStop','evaluateStop','complete','activeWorldUnchanged','candidateVerified','journalLinked'):
+        if evidence.get(field) is not True:raise RuntimeError('Missing Android research proof: '+field)
+    report=evidence['report']
+    if report.get('autoActivate') is not False or report.get('promoted') is not False or report.get('lpbt2PpoEligible') is not False:
+        raise RuntimeError('Unsafe research report')
+    if evidence.get('physicalDevice') is not False or evidence.get('releaseReady') is not False:
+        raise RuntimeError('Unsupported research device claim')
+    return evidence
+
 def main(apk, test_apk, output):
     if '1' not in [command('adb','shell','getprop',key).strip() for key in ('ro.kernel.qemu','ro.boot.qemu')]:
         raise RuntimeError('Isolated AVD required')
@@ -117,6 +134,7 @@ def main(apk, test_apk, output):
     validate(evidence)
     validate_biolab(evidence)
     evidence['bioLabColdProcess']=cold_process_acceptance(output.parent)
+    evidence['bioLabResearch']=research_acceptance(output.parent)
     evidence.update(sourceSha=source,apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),testApkSha256=hashlib.sha256(test_apk.read_bytes()).hexdigest(),api=int(command('adb','shell','getprop','ro.build.version.sdk').strip()))
     output.write_text(json.dumps(evidence,indent=2)+'\n')
     print('APPLICATION_RUNTIME_ANDROID_CONTRACT_PASS '+json.dumps(evidence))

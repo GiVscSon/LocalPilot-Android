@@ -365,11 +365,15 @@ final class BioLabPanel extends LinearLayout {
   final ResearchCoordinator.Lease lease=researchRun;
   if(!research.advance(lease,ResearchCoordinator.Phase.EVALUATE)){finishWorld("Исследование отменено.");return;}
   status.setText("Research: независимое сравнение кандидата и исходной сети…");
-  String script="window.localpilotBioLabResearch.begin("+JSONObject.quote(base64)+","+JSONObject.quote(candidate64)+","+JSONObject.quote(lease.id())+")";
+  startEvaluationStage(ticket,lease,base64,candidate64,output,report,receipt,snapshotSha,null);
+ }
+ private void startEvaluationStage(long ticket,ResearchCoordinator.Lease lease,String base64,String candidate64,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt,String snapshotSha,JSONObject screen){
+  boolean heldout=screen!=null;
+  String script="window.localpilotBioLabResearch.begin("+JSONObject.quote(base64)+","+JSONObject.quote(candidate64)+","+JSONObject.quote(lease.id())+","+JSONObject.quote(heldout?"heldout":"screen")+")";
   web.evaluateJavascript(script,result->{
    if(closed||ticket!=revision||!research.owns(lease))return;
    if(!"true".equals(result)){finishWorld("Сравнение не запущено; кандидат не активирован.");return;}
-   evaluationTick(ticket,lease,0,output,report,receipt,snapshotSha);
+   evaluationTick(ticket,lease,0,base64,candidate64,output,report,receipt,snapshotSha,screen);
   });
  }
  private static ResearchCoordinator.Arm ecologyArm(JSONObject a)throws Exception{
@@ -379,33 +383,54 @@ final class BioLabPanel extends LinearLayout {
    throw new IOException("ecology bounds");
   return new ResearchCoordinator.Arm(sum,stress,population,roots);
  }
- private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt,String snapshotSha){
+ private static List<ResearchCoordinator.Pair> ecologyPairs(JSONObject result,ResearchCoordinator.Lease lease,boolean heldout)throws Exception{
+  int count=heldout?ResearchCoordinator.HELDOUT_SEEDS:ResearchCoordinator.TEST_SEEDS;
+  JSONArray rows=result.getJSONArray("pairs");if(rows.length()!=count)throw new IOException("paired worlds");
+  List<ResearchCoordinator.Pair> pairs=new ArrayList<>();
+  for(int i=0;i<count;i++){
+   JSONObject row=rows.getJSONObject(i);String seed=row.getString("seed");
+   if(!seed.equals(ResearchCoordinator.seed(lease.id(),heldout,i)))throw new IOException("evaluation seed");
+   pairs.add(new ResearchCoordinator.Pair(seed,ecologyArm(row.getJSONObject("baseline")),ecologyArm(row.getJSONObject("candidate"))));
+  }
+  return pairs;
+ }
+ private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,String base64,String candidate64,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt,String snapshotSha,JSONObject screen){
   if(closed||ticket!=revision||!research.owns(lease))return;
   web.evaluateJavascript("window.localpilotBioLabResearch.advance()",payload->{
    if(closed||ticket!=revision||!research.owns(lease))return;
    try{
     if(payload==null||payload.length()>32768)throw new IOException("evaluation payload");
     JSONObject result=new JSONObject(payload);
-    int ticks=result.getInt("ticks");
-    if(ticks<=previous||ticks>800||ticks-previous>4||result.getBoolean("autoActivate"))
-     throw new IOException("evaluation progress");
-    status.setText("Research: сравнение на новых мирах · "+ticks+"/800 парных тактов");
+    boolean heldout=screen!=null;
+    int count=heldout?ResearchCoordinator.HELDOUT_SEEDS:ResearchCoordinator.TEST_SEEDS;
+    int total=count*ResearchCoordinator.TEST_TICKS,ticks=result.getInt("ticks");
+    if(ticks<=previous||ticks>total||ticks-previous>4||result.getBoolean("autoActivate")||
+       !result.getString("evaluationStage").equals(heldout?"heldout":"screen")||result.getInt("seedCount")!=count||
+       result.getInt("ticksPerSeed")!=ResearchCoordinator.TEST_TICKS)throw new IOException("evaluation progress");
+    status.setText("Research: "+(heldout?"8 независимых пар":"2 диагностические пары")+" · "+ticks+"/"+total+" парных тактов");
     if(!result.getBoolean("done")){
-     if(ticks==800)throw new IOException("incomplete evaluation");
-     web.post(()->evaluationTick(ticket,lease,ticks,output,report,receipt,snapshotSha));return;
+     if(ticks==total)throw new IOException("incomplete evaluation");
+     web.post(()->evaluationTick(ticket,lease,ticks,base64,candidate64,output,report,receipt,snapshotSha,screen));return;
     }
-    if(ticks!=800||!"LPS2_JS_REFERENCE".equals(result.getString("inference")))throw new IOException("evaluation completion");
-    JSONArray rows=result.getJSONArray("pairs");
-    if(rows.length()!=2)throw new IOException("paired worlds");
-    List<ResearchCoordinator.Pair> pairs=new ArrayList<>();
-    for(int i=0;i<2;i++){
-     JSONObject row=rows.getJSONObject(i);
-     String seed=row.getString("seed");
-     if(!seed.equals("research-"+lease.id()+"-"+i))throw new IOException("evaluation seed");
-     pairs.add(new ResearchCoordinator.Pair(seed,ecologyArm(row.getJSONObject("baseline")),ecologyArm(row.getJSONObject("candidate"))));
+    if(ticks!=total||!"LPS2_JS_REFERENCE".equals(result.getString("inference")))throw new IOException("evaluation completion");
+    List<ResearchCoordinator.Pair> pairs=ecologyPairs(result,lease,heldout);
+    boolean frozen=!snapshotSha.isEmpty();
+    if(!result.getJSONObject("modes").getString("brain").equals(frozen?"collective_roles":"off"))throw new IOException("evaluation mode");
+    ResearchCoordinator.Verdict verdict=ResearchCoordinator.evaluate(heldout?ecologyPairs(screen,lease,false):pairs);
+    if(!heldout&&verdict.diagnosticPass()){
+     // Freeze the stage-one evidence before the independent seed namespace is used.
+     startEvaluationStage(ticket,lease,base64,candidate64,output,report,receipt,snapshotSha,new JSONObject(result.toString()));return;
     }
-    ResearchCoordinator.Verdict verdict=ResearchCoordinator.evaluate(pairs);
-    result.put("format","LOCALPILOT_RESEARCH_RESULT1");
+    ResearchCoordinator.HeldoutVerdict extended=heldout?ResearchCoordinator.evaluateHeldout(lease.id(),ecologyPairs(screen,lease,false),pairs):null;
+    if(heldout&&(!screen.getJSONObject("modes").toString().equals(result.getJSONObject("modes").toString())||
+      !screen.getJSONObject("config").toString().equals(result.getJSONObject("config").toString())))throw new IOException("evaluation configuration changed");
+    result.put("format","LOCALPILOT_RESEARCH_RESULT2");
+    if(heldout)result.put("screen",screen);
+    result.put("screenPassed",verdict.diagnosticPass());result.put("heldoutExecuted",heldout);
+    result.put("heldoutPassed",heldout&&extended.passed());
+    result.put("heldoutReason",heldout?extended.reason():"NOT_RUN_SCREEN_REJECTED");
+    if(heldout){result.put("meanPopulationGain",extended.meanPopulationGain());result.put("meanStressGain",extended.meanStressGain());result.put("positivePairs",extended.positivePairs());}
+    result.put("promoted",false);
     result.put("runId",lease.id());result.put("environment",lease.environment());
     result.put("baselineSha256",report.shaBefore());result.put("candidateSha256",report.shaAfter());
     result.put("candidateFile",output.getFileName().toString());
@@ -415,8 +440,6 @@ final class BioLabPanel extends LinearLayout {
     if(receipt==null)throw new IOException("Missing LPBT2 receipt");
     result.put("lpbt2SessionId",receipt.sessionId());result.put("lpbt2Written",receipt.written());
     result.put("lpbt2TotalRecords",receipt.totalRecords());result.put("lpbt2PpoEligible",false);
-    boolean frozen=!snapshotSha.isEmpty();
-    if(!result.getJSONObject("modes").getString("brain").equals(frozen?"collective_roles":"off"))throw new IOException("evaluation mode");
     result.put("trainingMode",frozen?"FROZEN_COLLECTIVE_HEADS_ONLY":"FIXED_OFFSETS");
     result.put("hiddenLayersFrozen",frozen);result.put("adapterSnapshotSha256",snapshotSha);
     result.put("autoActivate",false);result.put("physicalDeviceVerified",false);
@@ -426,14 +449,21 @@ final class BioLabPanel extends LinearLayout {
      boolean saved=false;
      android.util.AtomicFile store=new android.util.AtomicFile(new File(host.getFilesDir(),"biolab-research-last.json"));
      FileOutputStream stream=null;
-     try{stream=store.startWrite();stream.write(evidence);store.finishWrite(stream);saved=true;}
-     catch(Exception ex){if(stream!=null)store.failWrite(stream);}
+     try{
+      stream=store.startWrite();stream.write(evidence);
+      final FileOutputStream staged=stream;
+      saved=research.completeAndPublish(lease,()->ticket!=revision,()->{
+       store.finishWrite(staged);
+       if(!java.util.Arrays.equals(evidence,store.readFully()))throw new IOException("Research report readback mismatch");
+      });
+      if(!saved)store.failWrite(stream);
+     }catch(Exception ex){if(stream!=null)store.failWrite(stream);}
      final boolean committed=saved;
      host.runOnUiThread(()->{
-      if(closed||ticket!=revision||!research.owns(lease))return;
+      if(closed||ticket!=revision)return;
       if(!committed){finishWorld("Сравнение выполнено, но отчёт не сохранён. Кандидат не активирован.");return;}
-      research.complete(lease);researchRun=null;
-      finishWorld("Research: 2 мира × 400 тактов; "+(verdict.diagnosticPass()?"диагностический порог пройден":"порог не пройден")+
+      researchRun=null;
+      finishWorld("Research: "+(heldout?(extended.passed()?"8 пар: расширенный порог пройден":"8 пар: расширенный порог не пройден"):"2 пары: диагностический порог не пройден")+
        " · "+report.changedParameters()+" изменённых параметров · отчёт сохранён. Кандидат НЕ активирован.");
      });
     });
