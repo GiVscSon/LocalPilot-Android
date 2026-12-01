@@ -17,6 +17,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.json.JSONObject;
+import org.localpilot.shared.StudentPolicyNet;
+import org.localpilot.shared.BioLabNativePolicy;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -27,6 +29,7 @@ import java.util.concurrent.ExecutorService;
 
 /** Offline, read-only view of the existing Microcosm experiment.
  * No Javascript bridge, no network, no Android/NES input or trainer.
+ * Explicit native inference uses the same StudentPolicyNet class as LocalPilot.
  * The original LPS2 parser validates shape and all floats before activation.
  */
 final class BioLabPanel extends LinearLayout {
@@ -37,12 +40,12 @@ final class BioLabPanel extends LinearLayout {
  private final ExecutorService worker;
  private final WebView web;
  private final TextView status;
- private final Button active,saveWorld,restoreWorld;
+ private final Button active,saveWorld,restoreWorld,nativePolicy;
  private final BioLabWorldStore worldStore;
  private boolean worldBusy;
  private ValueCallback<Uri[]> chooser;
  private boolean ready,closed;
- private long revision;
+ private volatile long revision;
 
  BioLabPanel(Activity host,ExecutorService worker){
   super(host);this.host=host;this.worker=worker;
@@ -55,6 +58,10 @@ final class BioLabPanel extends LinearLayout {
   active.setText("Загрузить активные веса LocalPilot (LPS2)");
   active.setEnabled(false);active.setOnClickListener(v->importActive());
   addView(active,new LayoutParams(-1,-2));
+  nativePolicy=new Button(host);nativePolicy.setAllCaps(false);
+  nativePolicy.setText("CPU StudentPolicyNet · подключить текущую сеть");
+  nativePolicy.setEnabled(false);nativePolicy.setOnClickListener(v->connectNativePolicy());
+  addView(nativePolicy,new LayoutParams(-1,-2));
   LinearLayout memory=new LinearLayout(host);
   memory.setOrientation(HORIZONTAL);
   saveWorld=new Button(host);saveWorld.setAllCaps(false);saveWorld.setText("Сохранить мир");
@@ -116,7 +123,7 @@ final class BioLabPanel extends LinearLayout {
 
  private void finishWorld(String message){
   worldBusy=false;
-  active.setEnabled(ready);saveWorld.setEnabled(ready);restoreWorld.setEnabled(ready);
+  active.setEnabled(ready);nativePolicy.setEnabled(ready);saveWorld.setEnabled(ready);restoreWorld.setEnabled(ready);
   web.setVisibility(VISIBLE);
   if(message!=null)status.setText(message);
  }
@@ -124,8 +131,43 @@ final class BioLabPanel extends LinearLayout {
  private boolean beginWorld(String message){
   if(closed||!ready||worldBusy||chooser!=null)return false;
   worldBusy=true;
-  active.setEnabled(false);saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
+  active.setEnabled(false);nativePolicy.setEnabled(false);saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
   status.setText(message);return true;
+ }
+
+ private void connectNativePolicy(){
+  if(!beginWorld("CPU StudentPolicyNet: готовлю таблицу состояний…"))return;
+  final long ticket=++revision;
+  web.evaluateJavascript("window.localpilotBioLabNativePolicy.exportPolicy()",value->{
+   if(closed||ticket!=revision)return;
+   final String encoded;
+   try{
+    Object parsed=new org.json.JSONTokener(value).nextValue();
+    if(!(parsed instanceof String))throw new IOException("policy");
+    encoded=(String)parsed;
+    if(encoded.length()!=((POLICY_BYTES+2)/3)*4)throw new IOException("size");
+   }catch(Exception invalid){finishWorld("Не удалось прочитать текущий LPS2.");return;}
+   worker.execute(()->{
+    String table=null,sha=null;
+    try{
+     byte[] bytes=Base64.decode(encoded,Base64.NO_WRAP);
+     if(bytes.length!=POLICY_BYTES)throw new IOException("policy size");
+     StudentPolicyNet net=StudentPolicyNet.fromBytes(bytes);
+     sha=net.sha256();
+     table=Base64.encodeToString(BioLabNativePolicy.compute(net,()->ticket!=revision),Base64.NO_WRAP);
+    }catch(Exception invalid){/* fail closed, leave world and active models untouched */}
+    final String payload=table,digest=sha;
+    host.runOnUiThread(()->{
+     if(closed||ticket!=revision)return;
+     if(payload==null){finishWorld("Нативный расчёт не выполнен; текущая политика не заменена.");return;}
+     String script="window.localpilotBioLabNativePolicy.install("+JSONObject.quote(encoded)+","+JSONObject.quote(payload)+")";
+     web.evaluateJavascript(script,result->{
+      if(closed||ticket!=revision)return;
+      finishWorld("true".equals(result)?"CPU StudentPolicyNet подключён · "+digest.substring(0,12)+" · 6400 состояний. Возобновите мир.":"Таблица отклонена: модель изменилась или не прошла сверку.");
+     });
+    });
+   });
+  });
  }
 
  private void saveCheckpoint(){
