@@ -1,0 +1,24 @@
+name: BioLab v7 · integration contract
+on:
+  pull_request:
+  push:
+    branches:
+      - 'fix/biolab-v7-android-integration-20261201'
+permissions:
+  contents: read
+jobs:
+  v7-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Real v7 world and native bridge contract
+        run: node test_android_v7_integration.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biolab-v7-contract-results
+          path: android-v7-integration-test-results.json
+          if-no-files-found: error
