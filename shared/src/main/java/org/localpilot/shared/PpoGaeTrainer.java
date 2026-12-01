@@ -92,7 +92,7 @@ public final class PpoGaeTrainer {
   for(int i=0;i<n;i++)normalized[i]=(float)((advantages[i]-mean)/divisor);
   return new Targets(advantages,normalized,targets);
  }
- private static final class Grad {
+ static final class Grad {
   final float[] w1=new float[StudentPolicyNet.INPUT*StudentPolicyNet.HIDDEN];
   final float[] b1=new float[StudentPolicyNet.HIDDEN];
   final float[] w2=new float[StudentPolicyNet.HIDDEN*StudentPolicyNet.HIDDEN];
@@ -102,7 +102,7 @@ public final class PpoGaeTrainer {
   Grad(int count){wa=new float[StudentPolicyNet.HIDDEN*count];ba=new float[count];}
   float[][] all(){return new float[][]{w1,b1,w2,b2,wa,ba,wv,bv};}
  }
- private static final class Adam {
+ static final class Adam {
   final float[][] m,v;
   int t;
   Adam(float[][] grads){
@@ -140,7 +140,7 @@ public final class PpoGaeTrainer {
    net.bv=criticBias[0];
   }
  }
- private static void backprop(StudentPolicyNet net,float[] x,
+ static void backprop(StudentPolicyNet net,float[] x,
                               StudentPolicyNet.Forward fp,float[] dz,
                               float dv,Grad g) {
   float[] h1=fp.h1(),h2=fp.h2(),dh2=new float[64],dh1=new float[64];
