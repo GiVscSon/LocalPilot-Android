@@ -101,8 +101,8 @@ public class BioLabPpoSmoke {
   var gae=BioLabPpoReplay.computeTargets(model,new BioLabPpoReplay.Batch(BioLabPpoReplay.CONTRACT,before,pair),cfg);
   for(float a:gae.rawAdvantages())if(Math.abs(a-(-1-fp.value()))>1e-6)throw new AssertionError("cross-cell GAE");
   Path output=Path.of(args[2]);
-  try{PpoGaeTrainer.updateBioLabCandidate(model,batch,output.resolveSibling("wrong-name.bin"),cfg);throw new AssertionError("unsafe path");}catch(IOException expected){}
-  var report=PpoGaeTrainer.updateBioLabCandidate(model,batch,output,cfg);
+  try{BioLabPpoTrainer.updateBioLabCandidate(model,batch,output.resolveSibling("wrong-name.bin"),cfg);throw new AssertionError("unsafe path");}catch(IOException expected){}
+  var report=BioLabPpoTrainer.updateBioLabCandidate(model,batch,output,cfg);
   if(report.changedParameters()<=0||report.adamUpdates()<=0||!before.equals(model.sha256())||
      report.shaBefore().equals(report.shaAfter())||report.lastApproxKl()>cfg.targetKl()||
      !StudentPolicyNet.load(output).sha256().equals(report.shaAfter()))throw new AssertionError("candidate gate");
