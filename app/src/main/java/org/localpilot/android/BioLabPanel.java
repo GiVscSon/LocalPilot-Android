@@ -23,6 +23,8 @@ import org.localpilot.shared.BioLabPpoReplay;
 import org.localpilot.shared.BioLabPpoTrainer;
 import org.localpilot.shared.PpoGaeTrainer;
 import org.localpilot.shared.ResearchCoordinator;
+import org.localpilot.shared.BioLabResearchMemory;
+import org.localpilot.shared.BioLabLpbt2Store;
 import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
@@ -233,7 +235,8 @@ final class BioLabPanel extends LinearLayout {
     if(expected<9){web.post(()->collectTrainingTick(ticket,expected+1));return;}
     if(researchRun!=null&&!research.advance(researchRun,ResearchCoordinator.Phase.TRAIN))throw new IOException("research lease");
     status.setText("PPO + GAE: обучение отдельного кандидата…");
-    worker.execute(()->trainCandidate(ticket,payload));
+    final boolean researchMemory=researchRun!=null;
+    worker.execute(()->trainCandidate(ticket,payload,researchMemory));
    }catch(Exception invalid){finishWorld("Сбор опыта отклонён; текущий мир и веса не изменены.");}
   });
  }
@@ -250,7 +253,7 @@ final class BioLabPanel extends LinearLayout {
   return v;
  }
 
- private void trainCandidate(long ticket,String payload){
+ private void trainCandidate(long ticket,String payload,boolean researchMemory){
   Path candidate=null;
   try{
    if(ticket!=revision)return;
@@ -262,24 +265,49 @@ final class BioLabPanel extends LinearLayout {
    JSONArray rows=result.getJSONArray("trajectories");
    if(rows.length()<1||rows.length()>32)throw new IOException("trajectory count");
    List<BioLabPpoReplay.Trajectory> trajectories=new ArrayList<>();
+   List<BioLabLpbt2Store.Record> memoryRows=new ArrayList<>();
    for(int i=0;i<rows.length();i++){
     JSONObject tr=rows.getJSONObject(i);
     JSONArray steps=tr.getJSONArray("steps");
     if(steps.length()<1||steps.length()>8)throw new IOException("step count");
     List<BioLabPpoReplay.Step> path=new ArrayList<>();
+    boolean terminal=tr.getBoolean("terminal");
     for(int j=0;j<steps.length();j++){
      JSONObject row=steps.getJSONObject(j);
-     path.add(new BioLabPpoReplay.Step(row.getLong("tick"),vector(row.getJSONArray("obs"),64),
+     BioLabPpoReplay.Step step=new BioLabPpoReplay.Step(row.getLong("tick"),vector(row.getJSONArray("obs"),64),
        row.getInt("mask"),vector(row.getJSONArray("offset"),6),row.getInt("action"),
-       row.getDouble("logp"),(float)row.getDouble("value"),(float)row.getDouble("reward")));
+       row.getDouble("logp"),(float)row.getDouble("value"),(float)row.getDouble("reward"));
+     path.add(step);
+     if(researchMemory){
+      if(ticket!=revision)throw new IOException("STOP");
+      float[] probs=vector(row.getJSONArray("probs"),6);
+      float[] expected=BioLabPpoReplay.forward(net,step.observation(),step.legalMask(),step.offsets()).probs();
+      for(int a=0;a<6;a++)if(Math.abs(probs[a]-expected[a])>2e-6)throw new IOException("behavior vector mismatch");
+      memoryRows.add(new BioLabLpbt2Store.Record(Math.toIntExact(step.tick()),Math.toIntExact(tr.getLong("id")),
+       row.getInt("colonyId"),row.getInt("roleId"),step.legalMask(),step.action(),terminal&&j==steps.length()-1,
+       true,false,0,java.util.Arrays.copyOf(step.observation(),6),step.offsets(),new float[6],probs,
+       (float)step.oldLogProb(),step.value(),step.reward()));
+     }
     }
-    boolean terminal=tr.getBoolean("terminal");
     JSONObject boot=terminal?null:tr.getJSONObject("bootstrap");
     trajectories.add(new BioLabPpoReplay.Trajectory(tr.getLong("id"),path,terminal,
       boot==null?null:vector(boot.getJSONArray("obs"),64),boot==null?0:boot.getInt("mask"),
       boot==null?null:vector(boot.getJSONArray("offset"),6)));
    }
    BioLabPpoReplay.Batch batch=new BioLabPpoReplay.Batch(BioLabPpoReplay.CONTRACT,net.sha256(),trajectories);
+   final BioLabResearchMemory.Receipt receipt;
+   if(researchMemory){
+    // Full fixed-offset contract, including critic, lineage and bootstrap,
+    // must pass before recording anything. The journal is diagnostic only.
+    BioLabPpoReplay.computeTargets(net,batch,PpoGaeTrainer.DEFAULT);
+    if(ticket!=revision)return;
+    try{receipt=BioLabResearchMemory.append(host.getFilesDir(),policy,memoryRows,()->ticket!=revision);}
+    catch(Exception storageFailure){
+     host.runOnUiThread(()->{if(!closed&&ticket==revision)finishWorld("LPBT2: запись опыта не подтверждена; исследование остановлено, активные веса сохранены.");});
+     return;
+    }
+    host.runOnUiThread(()->{if(!closed&&ticket==revision)status.setText("LPBT2: "+receipt.written()+" переходов записано · PPO + GAE…");});
+   }else receipt=null;
    candidate=host.getFilesDir().toPath().resolve("biolab/models/candidates/biolab-"+java.util.UUID.randomUUID()+".lps2");
    PpoGaeTrainer.Report report=BioLabPpoTrainer.updateBioLabCandidate(net,batch,candidate,PpoGaeTrainer.DEFAULT,()->ticket!=revision);
    final Path output=candidate;
@@ -291,7 +319,7 @@ final class BioLabPanel extends LinearLayout {
      worker.execute(()->{try{Files.deleteIfExists(output);}catch(IOException ignored){}});
      return;
     }
-    if(researchRun!=null){beginEvaluation(ticket,base64,candidate64,output,report);return;}
+    if(researchRun!=null){beginEvaluation(ticket,base64,candidate64,output,report,receipt);return;}
     finishWorld("PPO: "+report.eligibleSteps()+" переходов · "+report.changedParameters()+" параметров изменено · "+
       report.adamUpdates()+" обновлений · KL="+report.lastApproxKl()+" · кандидат сохранён, НЕ активирован. "+output.getFileName());
    });
@@ -303,7 +331,7 @@ final class BioLabPanel extends LinearLayout {
   }
  }
 
- private void beginEvaluation(long ticket,String base64,String candidate64,Path output,PpoGaeTrainer.Report report){
+ private void beginEvaluation(long ticket,String base64,String candidate64,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt){
   final ResearchCoordinator.Lease lease=researchRun;
   if(!research.advance(lease,ResearchCoordinator.Phase.EVALUATE)){finishWorld("Исследование отменено.");return;}
   status.setText("Research: независимое сравнение кандидата и исходной сети…");
@@ -311,7 +339,7 @@ final class BioLabPanel extends LinearLayout {
   web.evaluateJavascript(script,result->{
    if(closed||ticket!=revision||!research.owns(lease))return;
    if(!"true".equals(result)){finishWorld("Сравнение не запущено; кандидат не активирован.");return;}
-   evaluationTick(ticket,lease,0,output,report);
+   evaluationTick(ticket,lease,0,output,report,receipt);
   });
  }
  private static ResearchCoordinator.Arm ecologyArm(JSONObject a)throws Exception{
@@ -321,7 +349,7 @@ final class BioLabPanel extends LinearLayout {
    throw new IOException("ecology bounds");
   return new ResearchCoordinator.Arm(sum,stress,population,roots);
  }
- private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report){
+ private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt){
   if(closed||ticket!=revision||!research.owns(lease))return;
   web.evaluateJavascript("window.localpilotBioLabResearch.advance()",payload->{
    if(closed||ticket!=revision||!research.owns(lease))return;
@@ -334,7 +362,7 @@ final class BioLabPanel extends LinearLayout {
     status.setText("Research: сравнение на новых мирах · "+ticks+"/800 парных тактов");
     if(!result.getBoolean("done")){
      if(ticks==800)throw new IOException("incomplete evaluation");
-     web.post(()->evaluationTick(ticket,lease,ticks,output,report));return;
+     web.post(()->evaluationTick(ticket,lease,ticks,output,report,receipt));return;
     }
     if(ticks!=800||!"LPS2_JS_REFERENCE".equals(result.getString("inference")))throw new IOException("evaluation completion");
     JSONArray rows=result.getJSONArray("pairs");
@@ -354,6 +382,9 @@ final class BioLabPanel extends LinearLayout {
     result.put("eligibleSteps",report.eligibleSteps());result.put("changedParameters",report.changedParameters());
     result.put("adamUpdates",report.adamUpdates());result.put("kl",report.lastApproxKl());
     result.put("diagnosticPass",verdict.diagnosticPass());result.put("reason",verdict.reason());
+    if(receipt==null)throw new IOException("Missing LPBT2 receipt");
+    result.put("lpbt2SessionId",receipt.sessionId());result.put("lpbt2Written",receipt.written());
+    result.put("lpbt2TotalRecords",receipt.totalRecords());result.put("lpbt2PpoEligible",false);
     result.put("autoActivate",false);result.put("physicalDeviceVerified",false);
     final byte[] evidence=result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     worker.execute(()->{
