@@ -2285,9 +2285,12 @@ class BioLabTrainingRollout {
       const obs=Array.from(Float32Array.from([Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,Math.round(clamp(energy/2.6,0,1)*3)/3,Math.round(light*3)/3,...Array(58).fill(0)]));
       const offset=Array.from(offsets);
       if(session.index===9){tr.bootstrap={obs,mask,offset};return action;}
-      const p=this.actionScores[action]/this.actionScores.reduce((a,b)=>a+b,0);
+      const scoreSum=this.actionScores.reduce((a,b)=>a+b,0);
+      const probs=Array.from(this.actionScores,s=>s/scoreSum),p=probs[action];
       if(!(p>0&&p<=1))throw Error('Invalid probability');
-      tr.steps.push({tick:this.time,obs,mask,offset,action,logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});return action;
+      tr.steps.push({tick:this.time,obs,mask,offset,action,probs,
+        colonyId:cell.mColonyId||0,roleId:cell.mRole||0,
+        logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});return action;
     };
   }
   advance(){
