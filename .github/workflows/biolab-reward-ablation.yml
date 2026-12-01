@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'tests/run_biolab_reward_ablation.py'
+      - 'tests/run_biolab_multiphase_reward.py'
+      - 'shared/src/main/java/org/localpilot/shared/BioLabFrozenPpo.java'
       - 'tests/fixtures/biolab_reward_v4/**'
       - '.github/workflows/biolab-reward-ablation.yml'
 permissions:
@@ -23,6 +25,8 @@ jobs:
           node-version: '22'
       - name: Train matched candidates and measure independent worlds
         run: python3 tests/run_biolab_reward_ablation.py --output reward-evidence/matched-results.json
+      - name: Matched three-window experiment with shared held-out gate
+        run: python3 tests/run_biolab_multiphase_reward.py --output reward-evidence/multiphase-results.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

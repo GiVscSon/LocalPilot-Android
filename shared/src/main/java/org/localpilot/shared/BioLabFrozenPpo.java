@@ -88,6 +88,27 @@ public final class BioLabFrozenPpo {
   BioLabPpoReplay.computeTargets(base,batch,cfg);stop(cancelled);
   return new Verified(batch,snap,records);
  }
+ /** Bounded research combination of independently verified local cohorts.
+  * Each cohort retains its original snapshot validation and bootstrap. Internal
+  * trajectory IDs are namespaced, never merged by lineage across windows.
+  * No historical journal admission or second optimizer. */
+ public static PpoGaeTrainer.Report trainVerifiedCohorts(StudentPolicyNet base,List<Verified> cohorts,Path path,PpoGaeTrainer.Config cfg,BooleanSupplier cancelled)throws IOException{
+  require(base!=null&&cfg!=null&&cancelled!=null&&cohorts!=null&&cohorts.size()==3,"three verified research cohorts");
+  var batches=List.copyOf(cohorts);var digest=base.sha256();Set<String> snapshots=new HashSet<>();
+  List<BioLabPpoReplay.Trajectory> combined=new ArrayList<>();long id=0;int total=0;long previousEnd=-1;
+  for(var cohort:batches){
+   stop(cancelled);require(digest.equals(cohort.policySha()),"cohort policy mismatch");
+   require(snapshots.add(java.util.Base64.getEncoder().encodeToString(cohort.snapshotSha())),"duplicate snapshot");
+   long first=Long.MAX_VALUE,last=-1;
+   for(var tr:cohort.replay.trajectories()){
+    for(var step:tr.steps()){first=Math.min(first,step.tick());last=Math.max(last,step.tick());total++;}
+    combined.add(new BioLabPpoReplay.Trajectory(++id,tr.steps(),tr.terminal(),tr.bootstrapObservation(),tr.bootstrapMask(),tr.bootstrapOffsets()));
+   }
+   require(first>previousEnd&&last>=first,"overlapping or unordered cohorts");previousEnd=last;
+  }
+  require(total<=768,"research step limit");stop(cancelled);
+  return BioLabPpoTrainer.updateCandidate(base,new BioLabPpoReplay.Batch(BioLabPpoReplay.CONTRACT,digest,combined),path,cfg,cancelled,true);
+ }
  public static PpoGaeTrainer.Report train(StudentPolicyNet base,Verified verified,Path path,PpoGaeTrainer.Config cfg,BooleanSupplier cancelled)throws IOException{
   require(verified!=null&&base.sha256().equals(verified.replay.policySha()),"verified policy mismatch");
   return BioLabPpoTrainer.updateCandidate(base,verified.replay,path,cfg,cancelled,true);

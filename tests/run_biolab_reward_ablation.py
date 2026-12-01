@@ -43,6 +43,48 @@ TRAIN=replace(JAVA,'var row=new BioLabLpbt2Store.Record(tick,id,cid,role,mask,ac
      var row=new BioLabLpbt2Store.Record(tick,id,cid,role,mask,action,dead,true,true,3,obs,offset,delta,probs,lp,critic,reward);
 ''')
 
+
+GATE_JAVA=r"""
+import java.io.*;import java.util.*;import org.localpilot.shared.ResearchCoordinator;
+public class RewardGate {
+ static ResearchCoordinator.Arm arm(DataInputStream in)throws IOException{return new ResearchCoordinator.Arm(in.readLong(),in.readLong(),in.readInt(),in.readDouble());}
+ static List<ResearchCoordinator.Pair> pairs(DataInputStream in,int n)throws IOException{var rows=new ArrayList<ResearchCoordinator.Pair>();for(int i=0;i<n;i++)rows.add(new ResearchCoordinator.Pair(in.readUTF(),arm(in),arm(in)));return rows;}
+ public static void main(String[] args)throws Exception{try(var in=new DataInputStream(new FileInputStream(args[0]))){String id=in.readUTF();var screen=pairs(in,ResearchCoordinator.TEST_SEEDS);var held=pairs(in,ResearchCoordinator.HELDOUT_SEEDS);if(in.read()!=-1)throw new AssertionError("trailing evidence");var first=ResearchCoordinator.evaluate(screen);var second=ResearchCoordinator.evaluateHeldout(id,screen,held);if(first.autoActivate()||second.autoActivate())throw new AssertionError("activation");System.out.println(first.diagnosticPass()+" "+second.passed()+" "+second.reason()+" "+second.meanPopulationGain()+" "+second.meanStressGain()+" "+second.positivePairs());}}
+}
+"""
+
+def gate(d,evidence):
+    src=d/'RewardGate.java';src.write_text(GATE_JAVA)
+    subprocess.run(['javac','--release','17','-sourcepath',str(SHARED),'-d',str(d),str(src)],check=True,timeout=60)
+    raw=d/'gate.bin'
+    with raw.open('wb') as out:
+        def utf(s):
+            b=s.encode('ascii');out.write(struct.pack('>H',len(b))+b)
+        utf(evidence['runId'])
+        for stage,count in [('screen',2),('heldout',8)]:
+            rows=evidence[stage]['pairs'];assert len(rows)==count
+            for p in rows:
+                utf(p['seed'])
+                for key in ['baseline','candidate']:
+                    a=p[key];out.write(struct.pack('>qqid',a['popTicks'],a['stressPopTicks'],a['finalPopulation'],a['effectiveRoots']))
+    screen,held,reason,gain,stress,wins=subprocess.check_output(['java','-cp',str(d),'RewardGate',str(raw)],text=True,timeout=30).split()
+    return dict(screenPassed=screen=='true',heldoutPassed=held=='true',reason=reason,meanGain=float(gain),meanStressGain=float(stress),wins=int(wins),autoActivate=False,promoted=False)
+
+def write_rollout(binary,data):
+    with binary.open('wb') as out:
+        def pack(fmt,*args):out.write(struct.pack('>'+fmt,*args))
+        def vec(values):pack('f'*len(values),*values)
+        pack('i',len(data['snapshot']))
+        for key,w in data['snapshot']:
+            b=key.encode('ascii');pack('H',len(b));out.write(b);vec(w)
+        pack('i',len(data['trajectories']))
+        for tr in data['trajectories']:
+            pack('i?i',tr['id'],tr['terminal'],len(tr['steps']))
+            for s in tr['steps']:
+                pack('iiiii',s['tick'],s['colonyId'],s['roleId'],s['mask'],s['action']);vec(s['obs'][:6]);vec(s['offset']);vec(s['adapterDelta']);vec(s['probs']);pack('fff',s['logp'],s['value'],s['reward']);f=s['facts'];pack('?fffffi',f['alive'],f['before'],f['after'],f['child'],f['food'],f['hazard'],f['childId'])
+            if not tr['terminal']:
+                b=tr['bootstrap'];vec(b['obs'][:6]);pack('i',b['mask']);vec(b['offset']);vec(b['adapterDelta']);pack('ii',b['colonyId'],b['roleId'])
+
 def run(output, training_only=False):
     with tempfile.TemporaryDirectory() as tmp:
         d=pathlib.Path(tmp);script=d/'rollout.cjs';script.write_text(COLLECT);java=d/'FrozenPpoSmoke.java';java.write_text(TRAIN)
@@ -53,19 +95,7 @@ def run(output, training_only=False):
         subprocess.run(['node',str(script),str(HTML),str(weights),str(raw),str(table)],check=True,timeout=60)
         data=json.loads(raw.read_text());rows=[s for t in data['trajectories'] for s in t['steps']];births=sum(s['facts']['child']>0 for s in rows)
         print('COLLECTED',len(rows),'actual births',births,flush=True)
-        with binary.open('wb') as out:
-            def pack(fmt,*args):out.write(struct.pack('>'+fmt,*args))
-            def vec(values):pack('f'*len(values),*values)
-            pack('i',len(data['snapshot']))
-            for key,w in data['snapshot']:
-                b=key.encode('ascii');pack('H',len(b));out.write(b);vec(w)
-            pack('i',len(data['trajectories']))
-            for tr in data['trajectories']:
-                pack('i?i',tr['id'],tr['terminal'],len(tr['steps']))
-                for s in tr['steps']:
-                    pack('iiiii',s['tick'],s['colonyId'],s['roleId'],s['mask'],s['action']);vec(s['obs'][:6]);vec(s['offset']);vec(s['adapterDelta']);vec(s['probs']);pack('fff',s['logp'],s['value'],s['reward']);f=s['facts'];pack('?fffffi',f['alive'],f['before'],f['after'],f['child'],f['food'],f['hazard'],f['childId'])
-                if not tr['terminal']:
-                    b=tr['bootstrap'];vec(b['obs'][:6]);pack('i',b['mask']);vec(b['offset']);vec(b['adapterDelta']);pack('ii',b['colonyId'],b['roleId'])
+        write_rollout(binary,data)
         result={'evaluationComplete':False,'format':'MATCHED_REWARD_ABLATION1','rolloutSha256':hashlib.sha256(raw.read_bytes()).hexdigest(),'transitions':len(rows),'births':births,'autoActivate':False,'physicalDeviceVerified':False,'arms':{}}
         candidates={}
         for key in ['old','v4']:
@@ -80,8 +110,8 @@ def run(output, training_only=False):
         evaluator=d/'reward_holdout.cjs';evaluator.write_text(replace((ROOT/'tests/research_candidate_holdout.cjs').read_text(),"ba18acb2-6b23-4012-8d87-202612010001","c71d0bad-9b5e-4a9e-8730-202612010073"))
         for key,candidate in candidates.items():
             evidence=d/(key+'.json');subprocess.run(['node',str(evaluator),str(HTML),str(weights),str(candidate),str(evidence)],check=True,timeout=900,stdout=subprocess.DEVNULL)
-            a=json.loads(evidence.read_text());gains=[p['candidate']['popTicks']/p['baseline']['popTicks']-1 for p in a['heldout']['pairs']];stress=[p['candidate']['stressPopTicks']/p['baseline']['stressPopTicks']-1 for p in a['heldout']['pairs']]
-            result['arms'][key].update(evaluation=a,meanGain=sum(gains)/8,meanStressGain=sum(stress)/8,wins=sum(g>0 for g in gains));print(key,'heldout',sum(gains)/8,'stress',sum(stress)/8,'wins',sum(g>0 for g in gains),flush=True)
+            a=json.loads(evidence.read_text())
+            verdict=gate(d,a);result['arms'][key].update(evaluation=a,gate=verdict,meanGain=verdict['meanGain'],meanStressGain=verdict['meanStressGain'],wins=verdict['wins']);print(key,'heldout gate',verdict,flush=True)
             output.write_text(json.dumps(result,indent=2)+'\n')
         a,b=(result['arms'][k] for k in ['old','v4'])
         for stage in ['screen','heldout']:
