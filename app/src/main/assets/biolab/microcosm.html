@@ -178,6 +178,8 @@ function validateRows(weights, bias, inputs) {
 }
 
 const policySource = new WeakMap();
+// Native CPU tables are derived caches, scoped to the exact parsed policy object.
+const nativePolicyTables = new WeakMap();
 function parsePolicy(buffer) {
   const view = ArrayBuffer.isView(buffer)
     ? new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
@@ -1047,7 +1049,9 @@ class World {
     const energyBin=Math.round(clamp(energy/2.6,0,1)*3);
     const lightBin=Math.round(light*3);
     const key=((((foodBin*4+hazardBin)*4+energyBin)*4+lightBin)*5+kin)*5+rivals;
-    let logits=this.logitsCache.get(key);
+    const nativeTable=nativePolicyTables.get(this.model);
+    let logits=nativeTable ? nativeTable.subarray(key*ACTION_COUNT,(key+1)*ACTION_COUNT) : this.logitsCache.get(key);
+    if(nativeTable)this.nativeDecisions=(this.nativeDecisions||0)+1;
     if(!logits){
       const observations=[foodBin/3,hazardBin/3,kin/4,rivals/4,energyBin/3,lightBin/3];
       logits=this.model.forward(observations).logits;
@@ -1309,6 +1313,10 @@ const phase=()=>Math.floor(Math.max(0,world.time-1)/160)%3;
 const radius=()=>Number(byId('radius').value);
 
 function redraw(){
+  const nativeStatus=byId('nativePolicyStatus');
+  if(nativeStatus)nativeStatus.textContent=nativePolicyTables.has(world.model)
+    ? 'StudentPolicyNet CPU LocalPilot · решений: '+number.format(world.nativeDecisions||0)
+    : 'Локальный JS-инференс LPS2 · CPU-таблица не подключена';
   renderInspector();
   paintMap();
 }
@@ -1538,6 +1546,52 @@ window.localpilotBioLabCheckpoint=Object.freeze({
   }
 });
 
+// Native host sends a bounded derived table; no JavaScriptInterface and no network.
+window.localpilotBioLabNativePolicy=Object.freeze({
+  exportPolicy(){
+    setRunning(false);stroke=null;
+    const bytes=policySource.get(world.model);
+    return btoa(String.fromCharCode(...bytes));
+  },
+  install(policyB64,tableB64){
+    try{
+      if(typeof policyB64!=='string'||typeof tableB64!=='string'||
+         tableB64.length!==Math.ceil(4*4*4*4*5*5*ACTION_COUNT*4/3)*4||
+         policyB64!==btoa(String.fromCharCode(...policySource.get(world.model))))return false;
+      const raw=Uint8Array.from(atob(tableB64),c=>c.charCodeAt(0));
+      const count=4*4*4*4*5*5*ACTION_COUNT;
+      if(raw.byteLength!==count*4)return false;
+      const view=new DataView(raw.buffer),table=new Float32Array(count);
+      for(let i=0;i<count;i++){
+        const v=view.getFloat32(i*4);
+        if(!Number.isFinite(v))return false;
+        table[i]=v;
+      }
+      // Independent spot checks protect the binary layout and observation ordering.
+      for(const key of [0,1,4,5,24,25,99,100,399,400,1599,1600,6399]){
+        let k=key;
+        const rivals=k%5;k=Math.floor(k/5);
+        const kin=k%5;k=Math.floor(k/5);
+        const light=k%4;k=Math.floor(k/4);
+        const energy=k%4;k=Math.floor(k/4);
+        const hazard=k%4;k=Math.floor(k/4);
+        const food=k%4;
+        const expected=world.model.forward([food/3,hazard/3,kin/4,rivals/4,energy/3,light/3]).logits;
+        for(let a=0;a<ACTION_COUNT;a++)
+          if(Math.abs(expected[a]-table[key*ACTION_COUNT+a])>2e-6)return false;
+      }
+      setRunning(false);stroke=null;
+      nativePolicyTables.set(world.model,table);
+      world.nativeDecisions=0;
+      redraw();
+      return true;
+    }catch{return false;}
+  }
+});
+const nativeStatus=document.createElement('div');
+nativeStatus.id='nativePolicyStatus';
+nativeStatus.setAttribute('role','status');
+byId('modelStatus').insertAdjacentElement('afterend',nativeStatus);
 resetWorld(seed);
 setTool(tool);
 setRunning(false);
