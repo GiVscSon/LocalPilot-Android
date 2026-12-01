@@ -1101,7 +1101,7 @@ class World {
       if(rivals.length)mask|=actionBit(COMPETE);
       if(hazard>.02)mask|=actionBit(SHELTER);
       if(open.length&&a.energy>=1.38)mask|=actionBit(DIVIDE);
-      const action=this.chooseAction(this.food[i],hazard,kin.length,rivals.length,a.energy,local,mask,a.offsets);
+      const action=this.chooseAction(this.food[i],hazard,kin.length,rivals.length,a.energy,local,mask,a.offsets,a);
       a.action=action;
       const uptake=Math.min(this.food[i],(.039+(action===EAT?.023:0))*(1-.16*a.adhesion));
       this.food[i]-=uptake;
@@ -1146,6 +1146,62 @@ class World {
   }
 }
 
+
+// Bounded on-policy rollout from a separate copy of the current world.
+// No RNG is used by the observer; the displayed world is never advanced here.
+class BioLabTrainingRollout {
+  constructor(live,config,requireNative=true){
+    const native=nativePolicyTables.get(live.model);
+    if(requireNative&&!native)throw Error('Connect native policy first');
+    this.world=World.fromState(live.exportState());
+    if(native)nativePolicyTables.set(this.world.model,native);
+    this.config={...config};
+    this.startTick=this.world.time;
+    this.index=0;
+    this.rows=new Map(this.world.cells.filter(Boolean).slice(0,32)
+      .map((cell,i)=>[cell,{id:i+1,steps:[],terminal:false,bootstrap:null}]));
+    const original=this.world.chooseAction;
+    const session=this;
+    this.world.chooseAction=function(food,hazard,kin,rivals,energy,light,mask,offsets,cell){
+      const action=original.call(this,food,hazard,kin,rivals,energy,light,mask,offsets);
+      const tr=session.rows.get(cell);
+      if(!tr||tr.terminal)return action;
+      const obs=Float32Array.from([Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,
+        Math.round(clamp(energy/2.6,0,1)*3)/3,Math.round(light*3)/3,...Array(58).fill(0)]);
+      const offset=Array.from(offsets);
+      if(session.index===9){tr.bootstrap={obs:Array.from(obs),mask,offset};return action;}
+      const total=this.actionScores.reduce((a,b)=>a+b,0);
+      const p=this.actionScores[action]/total;
+      if(!(p>0&&p<=1))throw Error('Invalid behavior probability');
+      tr.steps.push({tick:this.time,obs:Array.from(obs),mask,offset,action,
+        logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});
+      return action;
+    };
+  }
+  advance(){
+    if(this.index>=9)throw Error('Rollout complete');
+    this.index++;
+    const phase=Math.floor(this.world.time/160)%3;
+    const config={...this.config};
+    config.stress=Math.min(1,config.stress*[.65,1.65,1.05][phase]+(phase===1?.08:0));
+    config.food*=phase===1?.72:1;
+    this.world.step(config);
+    const living=new Set(this.world.cells.filter(Boolean));
+    for(const [cell,tr] of this.rows){
+      if(tr.terminal||!tr.steps.length)continue;
+      const last=tr.steps[tr.steps.length-1];
+      if(this.index===9&&tr.bootstrap)continue;
+      if(!living.has(cell)){last.reward=-1;tr.terminal=true;tr.bootstrap=null;}
+      else if(last.tick===this.world.time)last.reward=clamp(cell.energy-last.before,-1,1);
+    }
+    if(this.index<9)return {index:this.index,population:living.size};
+    const trajectories=Array.from(this.rows.values()).filter(tr=>tr.steps.length);
+    if(trajectories.some(tr=>!tr.terminal&&!tr.bootstrap))throw Error('Missing bootstrap');
+    for(const tr of trajectories)for(const row of tr.steps)delete row.before;
+    return {index:9,startTick:this.startTick,policy:btoa(String.fromCharCode(...policySource.get(this.world.model))),
+      trajectories,nativeDecisions:this.world.nativeDecisions||0};
+  }
+}
 
 // A separate session envelope preserves the inputs required for future ticks.
 // World LPBIOLAB1 remains unchanged and independently validated.
@@ -1505,7 +1561,7 @@ document.addEventListener('localpilot-import',e=>{
     loadPolicyFile(new File([bytes],name));
   }catch{setText('modelStatus','Не удалось получить веса LPS2 из LocalPilot.');}
 });
-document.addEventListener('localpilot-stop',()=>{fileRequest++;setRunning(false);});
+document.addEventListener('localpilot-stop',()=>{trainingRollout=null;fileRequest++;setRunning(false);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)setRunning(false);});
 byId('defaultModel').onclick=()=>{
   fileRequest++;
@@ -1546,6 +1602,24 @@ window.localpilotBioLabCheckpoint=Object.freeze({
   }
 });
 
+let trainingRollout=null;
+window.localpilotBioLabTrain=Object.freeze({
+  begin(){
+    try{
+      setRunning(false);stroke=null;fileRequest++;
+      trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])));
+      return true;
+    }catch{trainingRollout=null;return false;}
+  },
+  advance(){
+    try{
+      if(!trainingRollout)return {error:'no rollout'};
+      const result=trainingRollout.advance();
+      if(result.index===9)trainingRollout=null;
+      return result;
+    }catch{trainingRollout=null;return {error:'rollout rejected'};}
+  }
+});
 // Native host sends a bounded derived table; no JavaScriptInterface and no network.
 window.localpilotBioLabNativePolicy=Object.freeze({
   exportPolicy(){
