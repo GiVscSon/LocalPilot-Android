@@ -190,7 +190,7 @@ final class BioLabPanel extends LinearLayout {
   web.setVisibility(INVISIBLE);
   web.evaluateJavascript("window.localpilotBioLabTrain.begin()",result->{
    if(closed||ticket!=revision)return;
-   if(!"true".equals(result)){finishWorld("Сначала подключите текущую сеть CPU StudentPolicyNet. Мир не изменён.");return;}
+   if(!"true".equals(result)){finishWorld("PPO требует подключённый CPU StudentPolicyNet и фиксированную политику. Отключите коллективный мозг (обучаемые адаптеры). Мир не изменён.");return;}
    collectTrainingTick(ticket,1);
   });
  }
