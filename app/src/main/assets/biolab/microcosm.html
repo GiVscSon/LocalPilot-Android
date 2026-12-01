@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10101b">
-<title>Микрокосм — симулятор эволюции</title>
+<title>Микрокосм 7.0 — лаборатория коллективного мозга (LPBIOLAB5)</title>
 <style>
 :root{color-scheme:dark;font-family:Manrope,system-ui,sans-serif;background:#10101a;color:#f5f3ff;--muted:#aaa6be;--line:#302d44;--accent:#b8a4ff}
 *{box-sizing:border-box}body{margin:0}header{height:66px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 max(5vw,20px);background:#151321}.brand{letter-spacing:.14em;font-weight:800;font-size:.9rem}.brand span{display:inline-grid;place-items:center;background:#302650;color:#c4afff;border-radius:9px;width:34px;height:34px;margin-right:8px;font-size:1.2rem}.live{color:#8ef0c1;font-size:.84rem}.live.paused{color:#ffcf91}main{max-width:1440px;margin:auto;padding:38px max(5vw,20px) 16px}.eyebrow,.panel-head span,.chart-head{font: .8rem 'Space Mono',monospace;color:var(--accent);letter-spacing:.04em}h1{font-size:clamp(2.5rem,5.4vw,4.8rem);letter-spacing:-.075em;line-height:1;margin:12px 0}p{max-width:680px;color:var(--muted);margin:0 0 28px;line-height:1.55}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,320px);gap:16px;align-items:start}aside{display:grid;gap:16px}.panel{background:#1a1828;border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}h2{font-size:1rem;margin:0}.panel-head strong{color:var(--accent);font-family:'Space Mono',monospace}#world{display:block;width:100%;aspect-ratio:120/76;image-rendering:pixelated;border:1px solid #352c51;border-radius:8px;background:#0d1022;cursor:crosshair}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:13px}.toolbar label{margin-left:auto;color:var(--muted);font-size:.88rem}button,select{font:inherit;font-size:.88rem;font-weight:800;color:inherit;background:#26233a;border:1px solid #403951;border-radius:8px;padding:8px 11px;cursor:pointer}button:hover,select:hover{background:#38304e}#pause{background:#c2aeff;color:#201635;border-color:transparent}#pause:hover{background:#d5c5ff}:focus-visible{outline:2px solid #d5c5ff;outline-offset:3px}#inspect,footer,#lineages{color:var(--muted);font-size:.83rem;line-height:1.5}#inspect{margin-top:11px;min-height:2.5em}.stage{display:grid;grid-template-columns:12px 1fr auto;gap:9px;align-items:center;font-size:.89rem;padding:5px 0}.stage i{height:8px;width:8px;border-radius:2px;background:var(--color)}.stage b{font-family:'Space Mono',monospace}.chart-head{margin-top:13px}#chart{width:100%;height:74px;display:block;margin:4px 0 9px;background:#151323;border-radius:6px}.field{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:.9rem;margin:10px 0}.field output{color:var(--accent);font-family:'Space Mono',monospace}.field input{grid-column:span 2;width:100%;margin:0;accent-color:var(--accent)}footer{padding:15px 0}@media(max-width:760px){main{padding-top:26px}.layout{grid-template-columns:1fr}.toolbar label{margin-left:0}} 
@@ -45,6 +45,9 @@
 #modelFile::file-selector-button{font:inherit;color:inherit;background:#26233a;border:1px solid #403951;border-radius:6px;padding:6px;margin-right:6px;cursor:pointer}
 #modelStatus:not(:empty){margin:6px 0}
 #defaultModel{margin-top:6px}
+.lab-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:10px 0}
+.lab-metrics div{padding:9px;background:#211e34;border-radius:8px}.lab-metrics small{display:block;color:var(--muted);font-size:.75rem}.lab-metrics b{font:1.15rem monospace;display:block;margin-top:5px}
+.lab-result{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.lab-result.three-col{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:900px){.lab-result.three-col{grid-template-columns:1fr}}.lab-result article{background:#211e34;border-radius:10px;padding:10px;overflow-wrap:anywhere}.lab-result h3{font-size:.9rem;margin:0 0 8px}.lab-result p{font-size:.83rem;margin:4px 0}.lab-result strong{color:#e5d9ff}.lab-progress{width:100%;accent-color:#b8a4ff}.lab-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.lab-actions button:disabled{opacity:.45;cursor:default}#labChart{width:100%;height:130px;background:#151323;border-radius:8px;display:block}.lab-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;margin:5px 0}.lab-legend span:first-child{color:#6df0c4}.lab-legend span:last-child{color:#ffbc79}
 </style>
 </head>
 <body>
@@ -72,6 +75,10 @@
               <option value="stage">Стадии</option>
               <option value="food">Пища</option>
               <option value="stress">Локальный стресс</option>
+              <option value="colony">Колонии (симбиогенез)</option>
+              <option value="role">Специализация клеток</option>
+              <option value="morphogen">Морфоген (хим. сигналы)</option>
+              <option value="colonyAge">Возраст колоний</option>
             </select>
           </label>
         </div>
@@ -95,14 +102,40 @@
       <section class="panel">
         <div class="panel-head"><h2>Под микроскопом</h2><span id="targetPosition"></span></div>
         <p id="inspect" class="readout" aria-live="polite">Выберите точку на карте.</p>
+        <p id="ancestry" class="hint" hidden></p>
         <dl id="traits" class="traits" hidden>
           <div><dt>Поколение</dt><dd id="generation"></dd></div>
           <div><dt>Энергия</dt><dd id="energy"></dd></div>
           <div><dt>Оболочка</dt><dd id="membrane"></dd></div>
           <div><dt>Сцепление</dt><dd id="adhesion"></dd></div>
-          <div><dt>Защита</dt><dd id="guard"></dd></div>
+          <div><dt>Защита в конкуренции</dt><dd id="guard"></dd></div>
+          <div><dt>Память стресса</dt><dd id="acclimation"></dd></div>
+          <div><dt>Колония</dt><dd id="colonyInfo"></dd></div>
+          <div><dt>Роль в колонии</dt><dd id="roleInfo"></dd></div>
+          <div><dt>Чувств. к сигналам</dt><dd id="sensitivityInfo"></dd></div>
+          <div><dt>Морфоген / связи</dt><dd id="morphogenInfo"></dd></div>
+          <div><dt>Адаптер мозга (L1)</dt><dd id="brainInfo"></dd></div>
           <div><dt>Решение сети</dt><dd id="decision"></dd></div>
         </dl>
+      </section>
+      <section class="panel" id="scienceLab">
+        <div class="panel-head"><h2>Лаборатория коллективного мозга и отбора</h2><span id="labBadge">КОЛЛЕКТ. МОЗГ v7</span></div>
+        <p class="hint" style="margin:0">Измерения живой популяции. Разнообразие основателей учитывает только известные родословные.</p>
+        <div class="lab-metrics" id="labMetrics"></div>
+        <p class="hint" id="traitSummary" style="margin:6px 0"></p>
+        <div class="model-box">
+          <h2>Сравнение независимых копий мира</h2>
+          <label for="labKind">Тип эксперимента</label>
+          <select id="labKind"><option value="brain">Коллективный мозг: инд. / колл. sham / колл. + роли</option><option value="morphogenesis">Морфогенез: выкл / связи / сигналы</option><option value="symbiogenesis">Симбиогенез: выкл / колонии / роли</option><option value="memory">Память: нет / личная / наследуемая</option><option value="stress">Стресс: 15% / 75%</option></select>
+          <p class="hint" id="labDescription">Три копии одной среды и RNG; память на старте обнулена. Стресс берётся из текущего ползунка. 400 тактов на копию.</p>
+          <div class="lab-actions"><button id="labRun" type="button">Запустить опыт</button><button id="labCancel" type="button" disabled>Остановить опыт</button><button id="labExport" type="button" disabled>JSON отчёт</button></div>
+          <progress id="labProgress" class="lab-progress" max="400" value="0"></progress>
+          <p id="labStatus" class="hint" role="status" style="margin:5px 0">Готов к эксперименту.</p>
+          <div class="lab-legend" id="labLegend"></div>
+          <canvas id="labChart" width="640" height="160" role="img" aria-label="Сравнение численности двух копий"></canvas>
+          <div id="labResults" class="lab-result"></div>
+          <p class="hint" style="margin:0">Одна пара не доказывает причинный эффект для всех миров. Изменение признаков не является обучением весов PPO/DQN.</p>
+        </div>
       </section>
     </div>
     <aside>
@@ -112,10 +145,36 @@
         <div class="chart-head">История популяции</div>
         <canvas id="chart" width="280" height="74" role="img" aria-label="История численности стадий"></canvas>
         <div id="lineages" class="hint"></div>
+        <div id="genealogy" class="hint" aria-live="off"></div>
         <ul id="events" class="events" aria-label="Первые появления стадий"></ul>
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Среда</h2><span id="phase"></span></div>
+        <label for="adaptationMode">Адаптация организмов</label><select id="adaptationMode"><option value="off">Выключена (исходная экология)</option><option value="individual">Индивидуальная память</option><option value="inherited">Наследуемая память (35%)</option></select>
+        <p class="hint">Смена режима сбрасывает накопленную память и её счётчики, не меняя геном. Память снижает стрессовый расход, но требует энергии.</p>
+        <label for="symbiogenesisMode" style="display:block;margin-top:8px">Цифровой симбиогенез</label>
+        <select id="symbiogenesisMode" style="width:100%;margin-top:4px">
+          <option value="off">Выключен (одиночные клетки)</option>
+          <option value="colonial">Протоколонии (обмен энергией)</option>
+          <option value="specialized">Полный симбиогенез (роли + конкуренция)</option>
+        </select>
+        <p class="hint">Колонии формируются из ≥3 смежных родичей с адгезией ≥30%. При отключении режимов динамика побитово совпадает с базовой моделью.</p>
+        <label for="morphogenesisMode" style="display:block;margin-top:8px">Цифровой морфогенез (v6 · LPBIOLAB4)</label>
+        <select id="morphogenesisMode" style="width:100%;margin-top:4px">
+          <option value="off">Выключен (совместимость v5)</option>
+          <option value="bonded">Устойчивые колонии (связи + ID)</option>
+          <option value="morphogenesis">Полный морфогенез (сигналы + почки)</option>
+        </select>
+        <p class="hint">Постоянные ID и возраст колоний, учёт делений/слияний, диффузия химического сигнала и наследуемая чувствительность.</p>
+        <label for="brainMode" style="display:block;margin-top:8px">Коллективный мозг (v7 · LPBIOLAB5)</label>
+        <select id="brainMode" style="width:100%;margin-top:4px">
+          <option value="off">Выключен (совместимость v6.1)</option>
+          <option value="individual_sham">Одиночный sham (цена без обучения)</option>
+          <option value="individual">Индивидуальное обучение (4×6)</option>
+          <option value="collective_sham">Колониальный sham (цена / размер)</option>
+          <option value="collective_roles">Коллективный мозг (роли + наследование)</option>
+        </select>
+        <p class="hint">Ролевые адаптеры 4×6 на колонию, наследование 50% при разделении, слияние весов при merge, терминальные сигналы смерти и единый энергетический бюджет. Базовые веса LPS2 не меняются.</p>
         <div class="field"><label for="food">Пополнение пищи</label><output id="foodValue" for="food"></output><input id="food" type="range" min="0" max="100" value="52"></div>
         <div class="field"><label for="stress">Фоновый стресс</label><output id="stressValue" for="stress"></output><input id="stress" type="range" min="0" max="100" value="26"></div>
         <div class="field"><label for="mutation">Изменчивость</label><output id="mutationValue" for="mutation"></output><input id="mutation" type="range" min="0" max="100" value="55"></div>
@@ -133,7 +192,7 @@
           <p id="modelName" class="hint">Стартовые веса StudentPolicyNet</p>
           <input id="modelFile" type="file" accept=".bin,.lps2" aria-describedby="modelHelp modelStatus">
           <p id="modelHelp" class="hint">Файл LPS2 с шестью действиями. Загрузка перезапускает мир. Файл остаётся в браузере.</p>
-          <div id="modelStatus" class="hint" role="status"></div>
+          <div id="modelStatus" class="hint" role="status"></div><div id="nativePolicyStatus" role="status">CPU-таблица не подключена</div>
           <button type="button" id="defaultModel" hidden>Вернуть стартовые веса</button>
         </div>
       </section>
@@ -178,8 +237,9 @@ function validateRows(weights, bias, inputs) {
 }
 
 const policySource = new WeakMap();
-// Native CPU tables are derived caches, scoped to the exact parsed policy object.
 const nativePolicyTables = new WeakMap();
+const diagnosticState={enabled:false,world:null,policy:null,session:0,ring:[],dropped:0,unobservedDeaths:0};
+let trainingRollout=null;
 function parsePolicy(buffer) {
   const view = ArrayBuffer.isView(buffer)
     ? new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
@@ -247,7 +307,7 @@ function parsePolicy(buffer) {
     for (let action = 0; action < ACTION_COUNT; action++) {
       probabilities[action] /= total;
     }
-    return {probabilities, logits, value: dot32(critic, 0, secondLayer, criticBias[0])};
+    return {probabilities, logits, value: dot32(critic, 0, secondLayer, criticBias[0]), hidden: secondLayer};
   }
 
   function choose(observations, legalMask = POLICY_MASK, random = Math.random, offsets = null) {
@@ -944,6 +1004,849 @@ function stageFor(organism,kinCount){
   return organism.adhesion>=.49&&kinCount>=2?2:1;
 }
 
+const LINEAGE_ARCHIVE_LIMIT=2048;
+// Metadata only: no random draws and no changes to ecological decisions.
+function lineageRecord(a){return {...a.lineage,family:a.family,gen:a.gen};}
+function initializeLineage(world,legacy=false){
+  world.lineage={version:1,trackingStart:world.time,initialCount:0,nextId:1,births:0,deaths:0,archive:[]};
+  for(const a of world.cells)if(a){
+    const id=world.lineage.nextId++;
+    const known=!legacy||world.time===0;
+    a.lineage={id,parent:null,root:known?id:null,born:known?0:null,mutated:null};
+    world.lineage.initialCount++;
+  }
+}
+function exportLineage(world){
+  const l=world.lineage;
+  return {version:1,trackingStart:l.trackingStart,initialCount:l.initialCount,nextId:l.nextId,
+    births:l.births,deaths:l.deaths,archive:l.archive.map(a=>({...a})),
+    living:world.cells.map(a=>a?{...a.lineage}:null)};
+}
+function restoreLineage(world,saved){
+  if(saved===undefined){initializeLineage(world,true);return;}
+  const fail=()=>{throw new RangeError('Invalid lineage extension');};
+  const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+  const t=world.time,n=world.cells.filter(Boolean).length;
+  if(!saved||saved.version!==1||!int(saved.trackingStart,0,t)||!int(saved.initialCount,0,size)||
+     !int(saved.nextId,1,Number.MAX_SAFE_INTEGER-1)||!int(saved.births,0,saved.nextId-1)||
+     !int(saved.deaths,0,saved.nextId-1)||saved.nextId!==1+saved.initialCount+saved.births||
+     saved.initialCount+saved.births-saved.deaths!==n||
+     !Array.isArray(saved.living)||saved.living.length!==size||!Array.isArray(saved.archive)||
+     saved.archive.length!==Math.min(saved.deaths,LINEAGE_ARCHIVE_LIMIT))fail();
+  const seen=new Map();
+  function parse(m,family,gen,death=null){
+    if(!m||!int(m.id,1,saved.nextId-1)||seen.has(m.id)||!int(family,0,4)||!int(gen,0,t))fail();
+    const {id,parent,root,born,mutated}=m;
+    if(root!==null&&!int(root,1,id)||born!==null&&!int(born,0,death===null?t:death))fail();
+    if(parent===null){
+      if(id>saved.initialCount||mutated!==null||!(root===id&&born===0&&gen===0&&saved.trackingStart===0||root===null&&born===null&&saved.trackingStart>0))fail();
+    }else{
+      if(id<=saved.initialCount||!int(parent,1,id-1)||root===id||!int(born,saved.trackingStart+1,death===null?t:death)||typeof mutated!=='boolean'||gen===0)fail();
+    }
+    const record={id,parent,root,born,mutated,family,gen,death};seen.set(id,record);return record;
+  }
+  const archive=[];let lastDeath=saved.trackingStart;
+  for(const m of saved.archive){
+    if(!m||!int(m.death,lastDeath,t)||m.death<=saved.trackingStart)fail();
+    lastDeath=m.death;archive.push(parse(m,m.family,m.gen,m.death));
+  }
+  const living=world.cells.map((a,i)=>{
+    const m=saved.living[i];if(!a){if(m!==null)fail();return null;}
+    return parse(m,a.family,a.gen);
+  });
+  for(const m of seen.values()){
+    if(m.parent!==null){
+      const parent=seen.get(m.parent);
+      if(parent){if(parent.family!==m.family||parent.gen+1!==m.gen||parent.root!==m.root||parent.born!==null&&parent.born>=m.born||parent.death!==null&&parent.death<m.born)fail();}
+      else if(saved.deaths<=LINEAGE_ARCHIVE_LIMIT)fail();
+    }
+    if(m.root!==null){const root=seen.get(m.root);
+      if(root){if(root.id!==root.root||root.family!==m.family||root.parent!==null)fail();}
+      else if(saved.deaths<=LINEAGE_ARCHIVE_LIMIT)fail();
+    }
+  }
+  for(let i=0;i<size;i++)if(living[i]){
+    const {id,parent,root,born,mutated}=living[i];world.cells[i].lineage={id,parent,root,born,mutated};
+  }
+  world.lineage={version:1,trackingStart:saved.trackingStart,initialCount:saved.initialCount,
+    nextId:saved.nextId,births:saved.births,deaths:saved.deaths,archive};
+}
+
+// Acclimation is a bounded, non-genetic state, not a learned network weight.
+const ADAPTATION_MODES=['off','individual','inherited'];
+const ADAPTATION_RULES=Object.freeze({gain:.045,decay:.018,threshold:.15,maxReduction:.55,upkeep:.006,acquisition:.025,inheritance:.35});
+function acclimate(memory,hazard,baselineExposure){
+  const p=ADAPTATION_RULES;
+  const gain=p.gain*Math.max(0,hazard-p.threshold)*(1-memory);
+  const loss=p.decay*(1-hazard)*memory;
+  const next=clamp(memory+gain-loss,0,1);
+  return {next,avoided:baselineExposure*p.maxReduction*memory,cost:p.upkeep*memory+p.acquisition*gain};
+}
+function resetAdaptation(w,mode){
+  if(!ADAPTATION_MODES.includes(mode))throw RangeError('Invalid adaptation mode');
+  w.adaptationMode=mode;
+  w.adaptationStats={processed:0,baselineExposure:0,avoided:0,cost:0,transmitted:0};
+  for(const a of w.cells)if(a){if(mode==='off')delete a.memory;else a.memory=0;}
+}
+function exportAdaptation(w){
+  return {version:1,mode:w.adaptationMode,stats:{...w.adaptationStats},memory:w.cells.map(a=>a?a.memory:null)};
+}
+function restoreAdaptation(w,state){
+  if(state.format==='LPBIOLAB1'||((state.format==='LPBIOLAB3'||state.format==='LPBIOLAB4'||state.format==='LPBIOLAB5')&&!Object.prototype.hasOwnProperty.call(state,'adaptation'))){
+    if(state.format==='LPBIOLAB1'&&Object.prototype.hasOwnProperty.call(state,'adaptation'))throw RangeError('Unexpected legacy adaptation');
+    resetAdaptation(w,'off');return;
+  }
+  const a=state.adaptation;
+  if(!a||a.version!==1||!['individual','inherited'].includes(a.mode)||!Array.isArray(a.memory)||a.memory.length!==size||!a.stats)throw RangeError('Invalid adaptation state');
+  const stats={};
+  for(const key of ['processed','baselineExposure','avoided','cost','transmitted']){
+    const n=a.stats[key];if(!Number.isFinite(n)||n<0||(['processed','transmitted'].includes(key)&&!Number.isSafeInteger(n)))throw RangeError('Invalid adaptation statistics');stats[key]=n;
+  }
+  if(stats.processed>size*w.time||stats.avoided>stats.baselineExposure*ADAPTATION_RULES.maxReduction+1e-8||stats.transmitted>w.lineage.births||(a.mode==='individual'&&stats.transmitted!==0))throw RangeError('Inconsistent adaptation statistics');
+  for(let i=0;i<size;i++){
+    const m=a.memory[i];if(w.cells[i]){if(!Number.isFinite(m)||m<0||m>1)throw RangeError('Invalid memory');w.cells[i].memory=m;}
+    else if(m!==null)throw RangeError('Memory on empty cell');
+  }
+  w.adaptationMode=a.mode;w.adaptationStats=stats;
+}
+// Digital symbiogenesis: collective colony organization, role differentiation, intercellular energy transport.
+// Strictly separated from genome mutations, acclimation memory, and fixed LPS2 weights (zero extra RNG calls).
+const SYMBIOGENESIS_MODES=['off','colonial','specialized'];
+const ROLE_NAMES=['Универсал','Добытчик','Защитник','Координатор'];
+const ROLE_PALETTE=['#8e88ad','#6df0c4','#ff8f70','#75b8ff'];
+const SYMBIO_RULES=Object.freeze({
+  minAdhesion:.30,
+  minColonySize:3,
+  junctionUpkeep:.0012,
+  foragerUptakeBonus:.20,
+  foragerUpkeep:.0018,
+  guardianUptakePenalty:.10,
+  guardianHazardReduction:.20,
+  guardianAllyShield:.15,
+  guardianCombatBonus:.25,
+  guardianMaxCombatBonus:.50,
+  guardianUpkeep:.0028,
+  conduitUpkeep:.0015,
+  transferMinDiff:.22,
+  baseTransferRate:.032,
+  conduitTransferRate:.060,
+  baseTransferLoss:.12,
+  conduitTransferLoss:.08,
+  immuneSignalRate:.008
+});
+
+function resetSymbiogenesis(w,mode){
+  if(!SYMBIOGENESIS_MODES.includes(mode))throw RangeError('Invalid symbiogenesis mode');
+  w.symbiogenesisMode=mode;
+  w.symbioStats={energyTransfers:0,energyShared:0,transportLoss:0,immuneSignals:0,colonySkirmishes:0,colonyKills:0};
+  for(const a of w.cells)if(a){
+    if(mode==='off'){delete a.colonyId;delete a.colonySize;delete a.role;}
+    else{a.colonyId=0;a.colonySize=1;a.role=0;}
+  }
+  if(mode!=='off')updateColonyStructure(w);
+}
+
+function updateColonyStructure(w){
+  const mode=w.symbiogenesisMode;
+  if(mode==='off')return;
+  const visited=new Uint8Array(size);
+  const queue=new Int32Array(size);
+  let nextColonyId=1;
+  for(let i=0;i<size;i++){
+    const startCell=w.cells[i];
+    if(!startCell||visited[i])continue;
+    visited[i]=1;
+    if(startCell.adhesion<SYMBIO_RULES.minAdhesion){
+      startCell.colonyId=0;startCell.colonySize=1;startCell.role=0;
+      continue;
+    }
+    let head=0,tail=0;
+    queue[tail++]=i;
+    const fam=startCell.family;
+    while(head<tail){
+      const cur=queue[head++];
+      for(const nbIdx of adjacent[cur]){
+        if(nbIdx<0||visited[nbIdx])continue;
+        const nb=w.cells[nbIdx];
+        if(nb&&nb.family===fam&&nb.adhesion>=SYMBIO_RULES.minAdhesion){
+          visited[nbIdx]=1;
+          queue[tail++]=nbIdx;
+        }
+      }
+    }
+    if(tail<SYMBIO_RULES.minColonySize){
+      for(let k=0;k<tail;k++){
+        const c=w.cells[queue[k]];
+        c.colonyId=0;c.colonySize=1;c.role=0;
+      }
+      continue;
+    }
+    const cid=nextColonyId++;
+    for(let k=0;k<tail;k++){
+      const idx=queue[k],c=w.cells[idx];
+      c.colonyId=cid;c.colonySize=tail;
+      if(mode==='specialized'){
+        let openCount=0,rivalCount=0;
+        for(const nbIdx of adjacent[idx]){
+          if(nbIdx<0)continue;
+          const nb=w.cells[nbIdx];
+          if(!nb)openCount++;
+          else if(nb.family!==fam)rivalCount++;
+        }
+        if(rivalCount>0||(openCount>0&&(w.hazard[idx]>=.35||c.guard>=.32)))c.role=2; // Guardian
+        else if(c.energy>=1.35||(c.memory??0)>=.25)c.role=3;                          // Conduit
+        else c.role=1;                                                                // Forager
+      }else{
+        c.role=0;
+      }
+    }
+  }
+}
+
+function exportSymbiogenesis(w){
+  return {
+    version:1,
+    mode:w.symbiogenesisMode,
+    stats:{...w.symbioStats},
+    roles:w.cells.map(a=>a?(a.role??0):null)
+  };
+}
+
+function restoreSymbiogenesis(w,state){
+  if(state.format==='LPBIOLAB1'||state.format==='LPBIOLAB2'||((state.format==='LPBIOLAB4'||state.format==='LPBIOLAB5')&&!Object.prototype.hasOwnProperty.call(state,'symbiogenesis'))){
+    if((state.format==='LPBIOLAB1'||state.format==='LPBIOLAB2')&&Object.prototype.hasOwnProperty.call(state,'symbiogenesis'))throw RangeError('Unexpected symbiogenesis in legacy checkpoint');
+    resetSymbiogenesis(w,'off');
+    return;
+  }
+  const sy=state.symbiogenesis;
+  if(!sy||sy.version!==1||!['colonial','specialized'].includes(sy.mode)||!Array.isArray(sy.roles)||sy.roles.length!==size||!sy.stats)
+    throw RangeError('Invalid symbiogenesis state');
+  const stats={};
+  for(const key of ['energyTransfers','energyShared','transportLoss','immuneSignals','colonySkirmishes','colonyKills']){
+    const n=sy.stats[key];
+    const isInt=['energyTransfers','immuneSignals','colonySkirmishes','colonyKills'].includes(key);
+    if(!Number.isFinite(n)||n<0||(isInt&&!Number.isSafeInteger(n)))throw RangeError('Invalid symbiogenesis stats');
+    stats[key]=n;
+  }
+  w.symbiogenesisMode=sy.mode;
+  w.symbioStats=stats;
+  for(let i=0;i<size;i++){
+    const rl=sy.roles[i];
+    if(w.cells[i]){
+      if(!Number.isSafeInteger(rl)||rl<0||rl>3)throw RangeError('Invalid role');
+      w.cells[i].role=rl;w.cells[i].colonyId=0;w.cells[i].colonySize=1;
+    }else if(rl!==null)throw RangeError('Role on empty cell');
+  }
+  updateColonyStructure(w);
+}
+
+// Digital Morphogenesis (v6.0 / LPBIOLAB4): persistent colony identities, birth/death/split/merge lifecycle,
+// adhesive intercellular bonds with metabolic cost, 2D morphogen diffusion, heritable signal sensitivity,
+// and spatial differentiation (Core Feeder / Border Guard / Budding Pole). Zero impact when morphogenesisMode==='off'.
+const MORPHO_MODES=['off','bonded','morphogenesis'];
+const MORPHO_ROLE_NAMES=['Универсал','Ядро-метаболист','Пограничный страж','Точка роста'];
+const MORPHO_ROLE_PALETTE=['#8e88ad','#6df0c4','#ff8f70','#f7d16c'];
+const MORPHO_ARCHIVE_LIMIT=256;
+const MORPHO_RULES=Object.freeze({
+  minAdhesion:.28,
+  minColonySize:3,
+  bondUpkeep:.0008,
+  bondCohesionShield:.18,
+  sensitivityDefault:.35,
+  sensitivityUpkeep:.0012,
+  signalDiffusion:.22,
+  signalDecay:.08,
+  alarmEmission:.12,
+  rivalEmission:.10,
+  growthEmission:.05,
+  alarmThreshold:.22,
+  coreUptakeBonus:.22,
+  coreUpkeep:.0015,
+  guardUptakePenalty:.08,
+  guardHazardReduction:.22,
+  guardAllyShield:.15,
+  guardCombatBonus:.25,
+  guardMaxCombatBonus:.50,
+  guardUpkeep:.0024,
+  budUpkeep:.0016,
+  budDivisionDiscount:.035,
+  transferMinDiff:.20,
+  transferRate:.045,
+  transferLoss:.10,
+  immuneSignalRate:.008
+});
+
+function resetMorphogenesis(w,mode){
+  if(!MORPHO_MODES.includes(mode))throw RangeError('Invalid morphogenesis mode');
+  w.morphogenesisMode=mode;
+  w.morphogen=new Float32Array(size);
+  w.morphoNextColonyId=1;
+  w.morphoColonies=new Map(); // id -> {id,family,bornTick,age,size,peakSize,parentColonyId}
+  w.morphoArchive=[];
+  w.morphoStats={
+    births:0,deaths:0,splits:0,merges:0,reproductions:0,
+    bondTicks:0,totalBondCost:0,signalEmitted:0,
+    energyTransfers:0,energyShared:0,transportLoss:0,
+    colonySkirmishes:0,colonyKills:0,maxColonyAge:0,maxColonySize:0
+  };
+  for(const a of w.cells)if(a){
+    if(mode==='off'){
+      delete a.mColonyId;delete a.mColonySize;delete a.mColonyAge;
+      delete a.mRole;delete a.bonds;delete a.signalSensitivity;
+    }else{
+      a.mColonyId=0;a.mColonySize=1;a.mColonyAge=0;
+      a.mRole=0;a.bonds=0;
+      if(typeof a.signalSensitivity!=='number')a.signalSensitivity=MORPHO_RULES.sensitivityDefault;
+    }
+  }
+  if(mode!=='off')reconcileMorphoColonies(w,true);
+}
+
+function diffuseMorphogen(w){
+  const src=w.morphogen,dst=new Float32Array(size);
+  const D=MORPHO_RULES.signalDiffusion,dec=MORPHO_RULES.signalDecay;
+  for(let i=0;i<size;i++){
+    const c=src[i];
+    let nbSum=0,nbCnt=0;
+    for(const j of adjacent[i]){if(j>=0){nbSum+=src[j];nbCnt++;}}
+    const avg=nbCnt?nbSum/nbCnt:c;
+    const val=c+D*(avg-c)-dec*c;
+    dst[i]=val>=1e-4?Math.min(1,val):0;
+  }
+  w.morphogen=dst;
+}
+
+function reconcileMorphoColonies(w,initial=false){
+  const mode=w.morphogenesisMode;
+  if(mode==='off')return;
+  const visited=new Uint8Array(size);
+  const queue=new Int32Array(size);
+  const components=[]; // {cells: number[], family: number, prevCounts: Map<oldId, count>}
+  for(let i=0;i<size;i++){
+    const start=w.cells[i];
+    if(!start||visited[i])continue;
+    visited[i]=1;
+    if(start.adhesion<MORPHO_RULES.minAdhesion){
+      start.mColonyId=0;start.mColonySize=1;start.mColonyAge=0;start.mRole=0;start.bonds=0;
+      continue;
+    }
+    let head=0,tail=0;
+    queue[tail++]=i;
+    const fam=start.family;
+    while(head<tail){
+      const cur=queue[head++];
+      for(const nbIdx of adjacent[cur]){
+        if(nbIdx<0||visited[nbIdx])continue;
+        const nb=w.cells[nbIdx];
+        if(nb&&nb.family===fam&&nb.adhesion>=MORPHO_RULES.minAdhesion){
+          visited[nbIdx]=1;queue[tail++]=nbIdx;
+        }
+      }
+    }
+    if(tail<MORPHO_RULES.minColonySize){
+      for(let k=0;k<tail;k++){
+        const c=w.cells[queue[k]];
+        c.mColonyId=0;c.mColonySize=1;c.mColonyAge=0;c.mRole=0;c.bonds=0;
+      }
+      continue;
+    }
+    const prevCounts=new Map();
+    const idxs=new Array(tail);
+    for(let k=0;k<tail;k++){
+      const idx=queue[k],c=w.cells[idx];
+      idxs[k]=idx;
+      const oldId=c.mColonyId||0;
+      if(oldId>0&&w.morphoColonies.has(oldId))prevCounts.set(oldId,(prevCounts.get(oldId)||0)+1);
+    }
+    components.push({idxs,family:fam,prevCounts});
+  }
+
+  // Map old colonies -> candidate components where overlap >= 2
+  const oldToComps=new Map();
+  components.forEach((comp,ci)=>{
+    for(const [oldId,cnt] of comp.prevCounts.entries()){
+      if(cnt>=2){
+        if(!oldToComps.has(oldId))oldToComps.set(oldId,[]);
+        oldToComps.get(oldId).push({ci,cnt,size:comp.idxs.length});
+      }
+    }
+  });
+
+  // Determine primary continuation for each oldId (largest overlap, tie-break by component size then index)
+  const compPrimaryOld=new Map(); // ci -> array of oldIds that chose ci as primary
+  const compSecondaryParents=new Map(); // ci -> parent oldId (when split daughter)
+  for(const [oldId,list] of oldToComps.entries()){
+    list.sort((a,b)=>b.cnt-a.cnt||b.size-a.size||a.ci-b.ci);
+    const primary=list[0].ci;
+    if(!compPrimaryOld.has(primary))compPrimaryOld.set(primary,[]);
+    compPrimaryOld.get(primary).push(oldId);
+    if(list.length>=2){
+      for(let k=1;k<list.length;k++){
+        if(!compSecondaryParents.has(list[k].ci))compSecondaryParents.set(list[k].ci,oldId);
+      }
+    }
+  }
+
+  const nextColonies=new Map();
+  const survivingOldIds=new Set();
+  const mergedOldIds=new Set();
+  const stats=w.morphoStats;
+
+  components.forEach((comp,ci)=>{
+    const primaries=compPrimaryOld.get(ci)||[];
+    let cid,entry;
+    if(primaries.length>=1){
+      // If >=2 old colonies merged into this component, keep oldest (lowest id) and record merge(s)
+      primaries.sort((a,b)=>{
+        const ca=w.morphoColonies.get(a),cb=w.morphoColonies.get(b);
+        return cb.age-ca.age||cb.size-ca.size||a-b;
+      });
+      cid=primaries[0];
+      survivingOldIds.add(cid);
+      if(primaries.length>=2){
+        for(let k=1;k<primaries.length;k++){
+          mergedOldIds.add(primaries[k]);
+          stats.merges++;
+          if(w.brain){
+            const cA=w.morphoColonies.get(cid),cB=w.morphoColonies.get(primaries[k]);
+            w.brain.onColonyMerge(cid,cA?cA.size:1,primaries[k],cB?cB.size:1);
+          }
+        }
+      }
+      const prev=w.morphoColonies.get(cid);
+      const age=initial?prev.age:prev.age+1;
+      entry={
+        id:cid,family:comp.family,bornTick:prev.bornTick,age,
+        size:comp.idxs.length,peakSize:Math.max(prev.peakSize,comp.idxs.length),
+        parentColonyId:prev.parentColonyId
+      };
+    }else if(compSecondaryParents.has(ci)){
+      // Distinguish destructive fragmentation (splits) from growth-driven budding/reproduction (reproductions)
+      const parentId=compSecondaryParents.get(ci);
+      const prevParent=w.morphoColonies.get(parentId);
+      const totalDescendants=(oldToComps.get(parentId)||[]).reduce((acc,x)=>acc+x.size,0);
+      const isGrowthBudding=prevParent&&totalDescendants>prevParent.size;
+      cid=w.morphoNextColonyId++;
+      stats.births++;stats.splits++;
+      if(isGrowthBudding)stats.reproductions++;
+      if(w.brain)w.brain.onColonySplit(parentId,cid);
+      entry={id:cid,family:comp.family,bornTick:w.time,age:1,size:comp.idxs.length,peakSize:comp.idxs.length,parentColonyId:parentId};
+    }else{
+      // Brand new colony
+      cid=w.morphoNextColonyId++;
+      stats.births++;
+      entry={id:cid,family:comp.family,bornTick:w.time,age:1,size:comp.idxs.length,peakSize:comp.idxs.length,parentColonyId:null};
+    }
+    nextColonies.set(cid,entry);
+    stats.maxColonyAge=Math.max(stats.maxColonyAge,entry.age);
+    stats.maxColonySize=Math.max(stats.maxColonySize,entry.size);
+    for(const idx of comp.idxs){
+      const c=w.cells[idx];
+      c.mColonyId=cid;c.mColonySize=entry.size;c.mColonyAge=entry.age;
+    }
+  });
+
+  // Archive disappeared or merged old colonies
+  for(const [oldId,prev] of w.morphoColonies.entries()){
+    if(!survivingOldIds.has(oldId)){
+      const fate=mergedOldIds.has(oldId)?'merged':'dissolved';
+      if(fate==='dissolved')stats.deaths++;
+      w.morphoArchive.push({...prev,deathTick:w.time,fate});
+      if(w.morphoArchive.length>MORPHO_ARCHIVE_LIMIT)w.morphoArchive.shift();
+    }
+  }
+  w.morphoColonies=nextColonies;
+
+  // Compute intercellular bonds and spatial differentiation roles
+  for(const comp of components){
+    for(const idx of comp.idxs){
+      const c=w.cells[idx];
+      let bonds=0,openCount=0,rivalCount=0;
+      for(const nbIdx of adjacent[idx]){
+        if(nbIdx<0)continue;
+        const nb=w.cells[nbIdx];
+        if(!nb)openCount++;
+        else if(nb.family!==c.family)rivalCount++;
+        else if(nb.mColonyId===c.mColonyId)bonds++;
+      }
+      c.bonds=bonds;
+      if(mode==='morphogenesis'){
+        const sens=c.signalSensitivity??MORPHO_RULES.sensitivityDefault;
+        const perceivedSignal=w.morphogen[idx]*(0.5+sens);
+        if(openCount>0&&(rivalCount>0||perceivedSignal>=MORPHO_RULES.alarmThreshold||w.hazard[idx]>=.35)){
+          c.mRole=2; // Border Guard
+        }else if(openCount>0&&c.energy>=1.30&&sens>=.30){
+          c.mRole=3; // Budding Pole (growth tip)
+        }else{
+          c.mRole=1; // Core Feeder
+        }
+      }else{
+        c.mRole=0;
+      }
+    }
+  }
+}
+
+function exportMorphogenesis(w){
+  return {
+    version:1,
+    mode:w.morphogenesisMode,
+    nextColonyId:w.morphoNextColonyId,
+    stats:{...w.morphoStats},
+    colonies:[...w.morphoColonies.values()].map(c=>({...c})),
+    archive:w.morphoArchive.map(c=>({...c})),
+    morphogen:Array.from(w.morphogen),
+    cells:w.cells.map(a=>a?{
+      mColonyId:a.mColonyId||0,
+      mRole:a.mRole||0,
+      signalSensitivity:a.signalSensitivity??MORPHO_RULES.sensitivityDefault
+    }:null)
+  };
+}
+
+function restoreMorphogenesis(w,state){
+  if(state.format==='LPBIOLAB1'||state.format==='LPBIOLAB2'||state.format==='LPBIOLAB3'||(state.format==='LPBIOLAB5'&&!Object.prototype.hasOwnProperty.call(state,'morphogenesis'))){
+    if(Object.prototype.hasOwnProperty.call(state,'morphogenesis'))throw RangeError('Unexpected morphogenesis in legacy checkpoint');
+    resetMorphogenesis(w,'off');
+    return;
+  }
+  if(state.format==='LPBIOLAB4'&&state.schemaVariant!=='morphogenesis-v6')throw RangeError('Unsupported LPBIOLAB4 schemaVariant');
+  const mg=state.morphogenesis;
+  const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+  const num=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+  if(!mg||mg.version!==1||!['bonded','morphogenesis'].includes(mg.mode)||
+     !int(mg.nextColonyId,1,Number.MAX_SAFE_INTEGER-1)||
+     !Array.isArray(mg.morphogen)||mg.morphogen.length!==size||
+     !Array.isArray(mg.cells)||mg.cells.length!==size||
+     !Array.isArray(mg.colonies)||!Array.isArray(mg.archive)||!mg.stats)
+    throw RangeError('Invalid LPBIOLAB4 morphogenesis payload');
+  for(let i=0;i<size;i++)if(!num(mg.morphogen[i],0,1))throw RangeError('Invalid morphogen grid value');
+  const intKeys=['births','deaths','splits','merges','reproductions','bondTicks','energyTransfers','colonySkirmishes','colonyKills','maxColonyAge','maxColonySize'];
+  const numKeys=['totalBondCost','signalEmitted','energyShared','transportLoss'];
+  const stats={};
+  for(const k of intKeys){if(!int(mg.stats[k],0,Number.MAX_SAFE_INTEGER-1))throw RangeError('Invalid morpho int stat '+k);stats[k]=mg.stats[k];}
+  for(const k of numKeys){if(!num(mg.stats[k],0,1e12))throw RangeError('Invalid morpho num stat '+k);stats[k]=mg.stats[k];}
+  const colonies=new Map();
+  for(const c of mg.colonies){
+    if(!c||!int(c.id,1,mg.nextColonyId-1)||colonies.has(c.id)||!int(c.family,0,4)||!int(c.bornTick,0,w.time)||
+       !int(c.age,1,w.time+1)||!int(c.size,MORPHO_RULES.minColonySize,size)||
+       !int(c.peakSize,c.size,size)||(c.parentColonyId!==null&&(!int(c.parentColonyId,1,mg.nextColonyId-1)||c.parentColonyId===c.id)))
+      throw RangeError('Invalid or duplicate active colony entry');
+    colonies.set(c.id,{...c});
+  }
+  const archive=[],archiveIds=new Set();
+  for(const c of mg.archive){
+    if(!c||!int(c.id,1,mg.nextColonyId-1)||colonies.has(c.id)||archiveIds.has(c.id)||!int(c.family,0,4)||!int(c.bornTick,0,w.time)||
+       !int(c.deathTick,c.bornTick,w.time)||!int(c.age,1,w.time+1)||!['dissolved','merged'].includes(c.fate)||
+       (c.parentColonyId!==null&&(!int(c.parentColonyId,1,mg.nextColonyId-1)||c.parentColonyId===c.id)))
+      throw RangeError('Invalid or duplicate archived colony entry');
+    archiveIds.add(c.id);
+    archive.push({...c});
+  }
+  const actualCounts=new Map();
+  for(let i=0;i<size;i++){
+    const mc=mg.cells[i],cell=w.cells[i];
+    if(cell){
+      if(!mc||!int(mc.mColonyId,0,mg.nextColonyId-1)||!int(mc.mRole,0,3)||!num(mc.signalSensitivity,0,1))
+        throw RangeError('Invalid cell morphogenesis data');
+      if(mc.mColonyId===0){
+        if(mc.mRole!==0)throw RangeError('Specialized role on non-colony cell');
+      }else{
+        const col=colonies.get(mc.mColonyId);
+        if(!col)throw RangeError('Dangling colony reference');
+        if(cell.family!==col.family)throw RangeError('Cell family mismatches colony family');
+        if(mg.mode==='bonded'&&mc.mRole!==0)throw RangeError('Specialized role in bonded mode');
+        actualCounts.set(mc.mColonyId,(actualCounts.get(mc.mColonyId)||0)+1);
+      }
+    }else if(mc!==null)throw RangeError('Morphogenesis data on empty cell');
+  }
+  for(const [cid,col] of colonies.entries()){
+    if((actualCounts.get(cid)||0)!==col.size)throw RangeError('Colony size mismatch with member cells');
+  }
+  for(let i=0;i<size;i++){
+    const mc=mg.cells[i],cell=w.cells[i];
+    if(cell){
+      cell.mColonyId=mc.mColonyId;
+      cell.mRole=mc.mRole;
+      cell.signalSensitivity=mc.signalSensitivity;
+      const col=colonies.get(mc.mColonyId);
+      cell.mColonySize=col?col.size:1;
+      cell.mColonyAge=col?col.age:0;
+      cell.bonds=0;
+    }
+  }
+  w.morphogenesisMode=mg.mode;
+  w.morphoNextColonyId=mg.nextColonyId;
+  w.morphoStats=stats;
+  w.morphoColonies=colonies;
+  w.morphoArchive=archive;
+  w.morphogen=Float32Array.from(mg.morphogen);
+  // Refresh bond counts without mutating colony ages/stats
+  for(let i=0;i<size;i++){
+    const c=w.cells[i];
+    if(!c||!c.mColonyId)continue;
+    let bonds=0;
+    for(const nbIdx of adjacent[i]){if(nbIdx>=0&&w.cells[nbIdx]?.mColonyId===c.mColonyId)bonds++;}
+    c.bonds=bonds;
+  }
+}
+
+// Collective Brain v7.0 (LPBIOLAB5): role-specialized colony adapters (3 x 4x6), heritable on split (50%),
+// size-weighted fusion on merge, terminal death signals, and unified upkeep budget. Zero impact when brainMode==='off'.
+const BRAIN_MODES=['off','individual_sham','individual','collective_sham','collective_roles'];
+const BRAIN_RULES=Object.freeze({
+  rank:4,
+  actions:6,
+  dim:24,
+  cost:.002,
+  lr:.05,
+  weightLimit:2.0,
+  splitInherit:.50,
+  terminalPenalty:-.25,
+  survivalBonus:.005,
+  baselineDecay:.95
+});
+
+function projectHidden4(h){
+  const out=new Float64Array(4);
+  for(let r=0;r<4;r++){
+    let v=0;
+    for(let j=0;j<64;j++)v+=((j>>r)&1?-1:1)*h[j];
+    out[r]=Math.tanh(v/8);
+  }
+  return out;
+}
+
+class CollectiveBrain {
+  constructor(mode){
+    if(!BRAIN_MODES.includes(mode)||mode==='off')throw RangeError('Invalid brain mode');
+    this.mode=mode;
+    this.collective=mode.startsWith('collective');
+    this.roleSpecialized=mode==='collective_roles';
+    this.train=!mode.endsWith('sham');
+    this.projCache=new Map();
+    this.records=new Map(); // key ('i'+lineageId or 'c'+colonyId+'r'+role) -> {b: number[24], baseline: number}
+    this.pending=new Map(); // lineageId -> decision record for current tick
+    this.current=null;
+    this.stats={
+      decisions:0,colonyDecisions:0,updates:0,colonyUpdates:0,
+      terminal:0,colonyTerminal:0,unobservedDeaths:0,
+      energyCost:0,colonyCost:0,energySavedBySharing:0,
+      colonyInheritances:0,colonyMergesFused:0,weightL1:0
+    };
+  }
+  keyFor(a){
+    if(this.collective&&(a.mColonyId||0)>0){
+      const rl=this.roleSpecialized?(a.mRole||0):0;
+      return 'c'+a.mColonyId+'r'+rl;
+    }
+    return 'i'+a.lineage.id;
+  }
+  getRecord(key){
+    let p=this.records.get(key);
+    if(!p){p={b:new Array(BRAIN_RULES.dim).fill(0),baseline:0};this.records.set(key,p);}
+    return p;
+  }
+  recordL1(a){
+    const p=this.records.get(this.keyFor(a));
+    if(!p)return 0;
+    let s=0;for(let i=0;i<BRAIN_RULES.dim;i++)s+=Math.abs(p.b[i]);
+    return s;
+  }
+  before(a,x4){
+    const key=this.keyFor(a),p=this.getRecord(key);
+    this.current={key,x:x4};
+    if(!this.train)return null;
+    const out=new Float64Array(6);
+    for(let k=0;k<6;k++){
+      let s=0;for(let r=0;r<4;r++)s+=x4[r]*p.b[r*6+k];
+      out[k]=s;
+    }
+    return out;
+  }
+  observe(a,action,scores){
+    const {key,x}=this.current;
+    let sum=0;for(let k=0;k<6;k++)sum+=scores[k];
+    const prob=new Array(6);
+    for(let k=0;k<6;k++)prob[k]=scores[k]/sum;
+    this.pending.set(a.lineage.id,{
+      key,x:[x[0],x[1],x[2],x[3]],prob,action,
+      energy:a.energy,childEnergy:0,terminal:false
+    });
+    this.stats.decisions++;
+    if(key[0]==='c')this.stats.colonyDecisions++;
+  }
+  upkeepCost(a){
+    const inCol=this.collective&&(a.mColonyId||0)>0;
+    const price=inCol?(BRAIN_RULES.cost/Math.max(1,a.mColonySize||1)):BRAIN_RULES.cost;
+    this.stats.energyCost+=price;
+    if(inCol){
+      this.stats.colonyCost+=price;
+      this.stats.energySavedBySharing+=(BRAIN_RULES.cost-price);
+    }
+    return price;
+  }
+  birth(parent,child){
+    const q=this.pending.get(parent.lineage.id);
+    if(q)q.childEnergy+=child.energy;
+  }
+  death(a){
+    const q=this.pending.get(a.lineage.id);
+    if(q)q.terminal=true;
+    else this.stats.unobservedDeaths++;
+  }
+  onColonySplit(parentId,daughterId){
+    if(!this.collective||!this.train)return;
+    let inheritedAny=false;
+    for(let rl=0;rl<=3;rl++){
+      const p=this.records.get('c'+parentId+'r'+rl);
+      if(!p)continue;
+      let nonZero=false;
+      const nb=new Array(BRAIN_RULES.dim);
+      for(let i=0;i<BRAIN_RULES.dim;i++){
+        nb[i]=p.b[i]*BRAIN_RULES.splitInherit;
+        if(nb[i]!==0)nonZero=true;
+      }
+      if(nonZero){
+        this.records.set('c'+daughterId+'r'+rl,{b:nb,baseline:p.baseline*BRAIN_RULES.splitInherit});
+        inheritedAny=true;
+      }
+    }
+    if(inheritedAny)this.stats.colonyInheritances++;
+  }
+  onColonyMerge(targetId,targetSize,absorbedId,absorbedSize){
+    if(!this.collective||!this.train)return;
+    const wA=Math.max(1,targetSize),wB=Math.max(1,absorbedSize),tot=wA+wB;
+    let fusedAny=false;
+    for(let rl=0;rl<=3;rl++){
+      const kA='c'+targetId+'r'+rl,kB='c'+absorbedId+'r'+rl;
+      const pB=this.records.get(kB);
+      if(!pB)continue;
+      const pA=this.getRecord(kA);
+      for(let i=0;i<BRAIN_RULES.dim;i++){
+        pA.b[i]=clamp((wA*pA.b[i]+wB*pB.b[i])/tot,-BRAIN_RULES.weightLimit,BRAIN_RULES.weightLimit);
+      }
+      pA.baseline=clamp((wA*pA.baseline+wB*pB.baseline)/tot,-1,1);
+      this.records.delete(kB);
+      fusedAny=true;
+    }
+    if(fusedAny)this.stats.colonyMergesFused++;
+  }
+  endTick(w){
+    const alive=new Map();
+    for(const a of w.cells)if(a)alive.set(a.lineage.id,a);
+    const groups=new Map();
+    for(const [id,q] of this.pending.entries()){
+      const a=alive.get(id);
+      const term=q.terminal||!a;
+      const endE=term?0:a.energy;
+      // Balanced reward without double-counting childEnergy explosion; terminal death signal preserved
+      const reward=clamp(endE-q.energy+0.08*(q.childEnergy>0?1:0)+(term?BRAIN_RULES.terminalPenalty:BRAIN_RULES.survivalBonus),-1,1);
+      const p=this.getRecord(q.key);
+      if(term){
+        this.stats.terminal++;
+        if(q.key[0]==='c')this.stats.colonyTerminal++;
+      }
+      if(!this.train)continue;
+      let g=groups.get(q.key);
+      if(!g){g={grad:new Float64Array(BRAIN_RULES.dim),reward:0,n:0};groups.set(q.key,g);}
+      g.reward+=reward;g.n++;
+      const adv=reward-p.baseline;
+      for(let r=0;r<4;r++)for(let k=0;k<6;k++){
+        g.grad[r*6+k]+=adv*q.x[r]*((k===q.action?1:0)-q.prob[k]);
+      }
+    }
+    for(const [key,g] of groups.entries()){
+      const p=this.getRecord(key);
+      let l1=0;
+      for(let j=0;j<BRAIN_RULES.dim;j++){
+        const next=clamp(p.b[j]+BRAIN_RULES.lr*g.grad[j]/g.n,-BRAIN_RULES.weightLimit,BRAIN_RULES.weightLimit);
+        l1+=Math.abs(next-p.b[j]);
+        p.b[j]=next;
+      }
+      p.baseline=clamp(BRAIN_RULES.baselineDecay*p.baseline+(1-BRAIN_RULES.baselineDecay)*(g.reward/g.n),-1,1);
+      if(l1>0){
+        this.stats.updates++;
+        if(key[0]==='c')this.stats.colonyUpdates++;
+      }
+      this.stats.weightL1+=l1;
+    }
+    this.pending.clear();
+    // Prune records for dead lone cells and vanished colonies (keep all roles for surviving colonies)
+    const activeColonyIds=new Set(w.morphoColonies.keys());
+    const activeCellIds=new Set(alive.keys());
+    for(const k of this.records.keys()){
+      if(k[0]==='i'){
+        if(!activeCellIds.has(Number(k.slice(1))))this.records.delete(k);
+      }else if(k[0]==='c'){
+        const cid=Number(k.slice(1,k.indexOf('r')));
+        if(!activeColonyIds.has(cid))this.records.delete(k);
+      }
+    }
+  }
+  exportState(){
+    if(this.pending.size!==0)throw Error('Cannot export brain mid-tick');
+    return {
+      version:1,
+      mode:this.mode,
+      stats:{...this.stats},
+      records:[...this.records.entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([k,v])=>[k,{b:v.b.slice(),baseline:v.baseline}])
+    };
+  }
+  static fromState(saved,w){
+    const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+    const num=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+    if(!saved||saved.version!==1||!BRAIN_MODES.includes(saved.mode)||saved.mode==='off'||
+       !saved.stats||!Array.isArray(saved.records))
+      throw RangeError('Invalid LPBIOLAB5 collectiveBrain payload');
+    const b=new CollectiveBrain(saved.mode);
+    const intKeys=['decisions','colonyDecisions','updates','colonyUpdates','terminal','colonyTerminal','unobservedDeaths','colonyInheritances','colonyMergesFused'];
+    const numKeys=['energyCost','colonyCost','energySavedBySharing','weightL1'];
+    for(const k of intKeys){if(!int(saved.stats[k],0,Number.MAX_SAFE_INTEGER-1))throw RangeError('Invalid brain int stat '+k);b.stats[k]=saved.stats[k];}
+    for(const k of numKeys){if(!num(saved.stats[k],0,1e12))throw RangeError('Invalid brain num stat '+k);b.stats[k]=saved.stats[k];}
+    if(b.stats.colonyDecisions>b.stats.decisions||b.stats.colonyUpdates>b.stats.updates||
+       b.stats.colonyTerminal>b.stats.terminal||b.stats.colonyCost>b.stats.energyCost+1e-8)
+      throw RangeError('Inconsistent brain statistics');
+    const activeCellIds=new Set();for(const c of w.cells)if(c)activeCellIds.add(c.lineage.id);
+    const activeColonyIds=new Set(w.morphoColonies.keys());
+    const seenKeys=new Set();
+    for(const entry of saved.records){
+      if(!Array.isArray(entry)||entry.length!==2)throw RangeError('Invalid brain record entry');
+      const [k,v]=entry;
+      if(typeof k!=='string'||seenKeys.has(k)||!v||!Array.isArray(v.b)||v.b.length!==BRAIN_RULES.dim||
+         !v.b.every(x=>num(x,-BRAIN_RULES.weightLimit,BRAIN_RULES.weightLimit))||!num(v.baseline,-1,1))
+        throw RangeError('Invalid brain record payload');
+      if(k[0]==='i'){
+        const id=Number(k.slice(1));
+        if(!int(id,1,Number.MAX_SAFE_INTEGER-1)||!activeCellIds.has(id))throw RangeError('Dangling lone cell brain record');
+      }else if(k[0]==='c'){
+        const m=/^c(\d+)r([0-3])$/.exec(k);
+        if(!m||!activeColonyIds.has(Number(m[1])))throw RangeError('Dangling colony brain record');
+      }else throw RangeError('Invalid brain key prefix');
+      seenKeys.add(k);
+      b.records.set(k,{b:v.b.slice(),baseline:v.baseline});
+    }
+    return b;
+  }
+}
+
+function resetCollectiveBrain(w,mode){
+  if(!BRAIN_MODES.includes(mode))throw RangeError('Invalid brain mode');
+  w.brainMode=mode;
+  w.brain=mode==='off'?null:new CollectiveBrain(mode);
+}
+
+function restoreCollectiveBrain(w,state){
+  if(state.format!=='LPBIOLAB5'){
+    if(Object.prototype.hasOwnProperty.call(state,'collectiveBrain'))throw RangeError('Unexpected collectiveBrain in legacy checkpoint');
+    resetCollectiveBrain(w,'off');
+    return;
+  }
+  if(state.schemaVariant!=='collective-brain-v7')throw RangeError('Unsupported LPBIOLAB5 schemaVariant');
+  w.brain=CollectiveBrain.fromState(state.collectiveBrain,w);
+  w.brainMode=w.brain.mode;
+}
+
 class World {
   constructor(random=Math.random,model=getDefaultPolicy()){
     this.random=random;
@@ -968,6 +1871,11 @@ class World {
         this.cells[(cy+dy)*width+cx+dx]={family,offsets,membrane:.27,adhesion:.23,guard:.27,energy:.75+random()*.5,gen:0,stage:0,action:-1};
       }
     }
+    initializeLineage(this);
+    resetAdaptation(this,'off');
+    resetSymbiogenesis(this,'off');
+    resetMorphogenesis(this,'off');
+    resetCollectiveBrain(this,'off');
   }
   // A checkpoint is a tick-boundary world state, not a trained policy or UI session.
   exportState(){
@@ -975,13 +1883,18 @@ class World {
     const bytes=policySource.get(this.model);
     if(!bytes)throw new Error('Unknown policy provenance');
     return {
-      format:'LPBIOLAB1',engineVersion:1,width,height,
+      format:this.brainMode!=='off'?'LPBIOLAB5':(this.morphogenesisMode!=='off'?'LPBIOLAB4':(this.symbiogenesisMode!=='off'?'LPBIOLAB3':(this.adaptationMode==='off'?'LPBIOLAB1':'LPBIOLAB2'))),engineVersion:this.brainMode!=='off'?5:(this.morphogenesisMode!=='off'?4:(this.symbiogenesisMode!=='off'?3:(this.adaptationMode==='off'?1:2))),...(this.brainMode!=='off'?{schemaVariant:'collective-brain-v7'}:(this.morphogenesisMode==='off'?{}:{schemaVariant:'morphogenesis-v6'})),width,height,
       time:this.time,mutations:this.mutations,rngState:this.random.getState(),
       policy:btoa(String.fromCharCode(...bytes)),
       food:Array.from(this.food),hazard:Array.from(this.hazard),
       cells:this.cells.map(a=>a?{family:a.family,offsets:Array.from(a.offsets),
         membrane:a.membrane,adhesion:a.adhesion,guard:a.guard,energy:a.energy,
-        gen:a.gen,stage:a.stage,action:a.action}:null)
+        gen:a.gen,stage:a.stage,action:a.action}:null),
+      lineage:exportLineage(this),
+      ...(this.adaptationMode==='off'?{}:{adaptation:exportAdaptation(this)}),
+      ...(this.symbiogenesisMode==='off'?{}:{symbiogenesis:exportSymbiogenesis(this)}),
+      ...(this.morphogenesisMode==='off'?{}:{morphogenesis:exportMorphogenesis(this)}),
+      ...(this.brainMode==='off'?{}:{collectiveBrain:this.brain.exportState()})
     };
   }
   static fromState(state){
@@ -990,7 +1903,7 @@ class World {
     const num=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
     const vector=(v,length,min,max)=>Array.isArray(v)&&v.length===length&&
       Array.from(v).every(n=>num(n,min,max));
-    if(!state||state.format!=='LPBIOLAB1'||state.engineVersion!==1||
+    if(!state||!((state.format==='LPBIOLAB1'&&state.engineVersion===1)||(state.format==='LPBIOLAB2'&&state.engineVersion===2)||(state.format==='LPBIOLAB3'&&state.engineVersion===3)||(state.format==='LPBIOLAB4'&&state.engineVersion===4)||(state.format==='LPBIOLAB5'&&state.engineVersion===5))||
        state.width!==width||state.height!==height||
        !int(state.time,0,Number.MAX_SAFE_INTEGER-1)||
        !int(state.mutations,0,Number.MAX_SAFE_INTEGER-1)||
@@ -1017,6 +1930,11 @@ class World {
     world.hazard=Float32Array.from(state.hazard);
     world.cells=cells;
     random.setState(state.rngState);
+    restoreLineage(world,state.lineage);
+    restoreAdaptation(world,state);
+    restoreSymbiogenesis(world,state);
+    restoreMorphogenesis(world,state);
+    restoreCollectiveBrain(world,state);
     return world;
   }
   feed(x,y){
@@ -1039,10 +1957,18 @@ class World {
     }
   }
   remove(i){
+    const a=this.cells[i];
+    if(a){
+      if(this.brain)this.brain.death(a);
+      if(this._bioPending&&!this._bioPending.has(a.lineage.id))diagnosticState.unobservedDeaths++;
+      const l=this.lineage;l.deaths++;
+      l.archive.push({...lineageRecord(a),death:this.time});
+      if(l.archive.length>LINEAGE_ARCHIVE_LIMIT)l.archive.shift();
+    }
     this.cells[i]=null;
     this.food[i]=Math.min(1,this.food[i]+.07);
   }
-  chooseAction(food,hazard,kin,rivals,energy,light,mask,offsets){
+  chooseAction(food,hazard,kin,rivals,energy,light,mask,offsets,organism){
     // Four bins for continuous observations and exact neighbor counts bound the cache to 3840 entries.
     const foodBin=Math.round(food*3);
     const hazardBin=Math.round(hazard*3);
@@ -1050,16 +1976,27 @@ class World {
     const lightBin=Math.round(light*3);
     const key=((((foodBin*4+hazardBin)*4+energyBin)*4+lightBin)*5+kin)*5+rivals;
     const nativeTable=nativePolicyTables.get(this.model);
-    let logits=nativeTable ? nativeTable.subarray(key*ACTION_COUNT,(key+1)*ACTION_COUNT) : this.logitsCache.get(key);
-    if(nativeTable)this.nativeDecisions=(this.nativeDecisions||0)+1;
+    let logits=nativeTable?nativeTable.subarray(key*6,key*6+6):null;
+    if(logits)this.nativeDecisions=(this.nativeDecisions||0)+1;
+    if(!logits)logits=this.logitsCache.get(key);
     if(!logits){
       const observations=[foodBin/3,hazardBin/3,kin/4,rivals/4,energyBin/3,lightBin/3];
-      logits=this.model.forward(observations).logits;
+      const fwd=this.model.forward(observations);logits=fwd.logits;if(this.brain)this.brain.projCache.set(key,projectHidden4(fwd.hidden));
       this.logitsCache.set(key,logits);
+    }
+    let brainDelta=null;
+    if(this.brain){
+      let proj=this.brain.projCache.get(key);
+      if(!proj){
+        const observations=[foodBin/3,hazardBin/3,kin/4,rivals/4,energyBin/3,lightBin/3];
+        proj=projectHidden4(this.model.forward(observations).hidden);
+        this.brain.projCache.set(key,proj);
+      }
+      brainDelta=this.brain.before(organism,proj);
     }
     let peak=-Infinity;
     for(let action=0;action<actions.length;action++){
-      const score=mask&actionBit(action)?logits[action]+offsets[action]:-Infinity;
+      const score=mask&actionBit(action)?(brainDelta?logits[action]+offsets[action]+brainDelta[action]:logits[action]+offsets[action]):-Infinity;
       this.actionScores[action]=score;
       peak=Math.max(score,peak);
     }
@@ -1068,18 +2005,36 @@ class World {
       this.actionScores[action]=Math.exp(this.actionScores[action]-peak);
       sum+=this.actionScores[action];
     }
-    let remaining=this.random()*sum,lastLegal=REST;
+    let remaining=this.random()*sum,lastLegal=REST,chosen=lastLegal;
+    let found=false;
     for(let action=0;action<actions.length;action++){
       if(this.actionScores[action]===0)continue;
       lastLegal=action;
       remaining-=this.actionScores[action];
-      if(remaining<0)return action;
+      if(remaining<0){chosen=action;found=true;break;}
     }
-    return lastLegal;
+    if(!found)chosen=lastLegal;
+    if(this._bioPending&&organism){
+      const obs=Array.from(Float32Array.from([foodBin/3,hazardBin/3,kin/4,rivals/4,energyBin/3,lightBin/3]));
+      const probs=Array.from(this.actionScores,v=>v/sum);
+      const bias=Array.from(offsets);
+      const delta=brainDelta?Array.from(brainDelta):Array(6).fill(0);
+      this._bioPending.set(organism.lineage.id,{tick:this.time,cellId:organism.lineage.id,
+        colonyId:organism.mColonyId||0,roleId:organism.mRole||0,obs,actionMask:mask,
+        heritableLogitBias:bias,adapterDelta:delta,probs,action:chosen,
+        oldLogProb:Math.log(probs[chosen]),value:this.model.forward(obs).value,before:energy,
+        adapterMode:this.brainMode,backend:nativeTable?'native':'js'});
+    }
+    return chosen;
   }
   step({food,stress,mutation}){
     const r=this.random,t=++this.time;
+    if(this._beginBioTick)this._beginBioTick();
     const start=Math.floor(r()*size);
+    const symMode=this.symbiogenesisMode;
+    const morphMode=this.morphogenesisMode;
+    if(symMode!=='off')updateColonyStructure(this);
+    if(morphMode==='morphogenesis')diffuseMorphogen(this);
     const active=this.cells.slice();
     for(let n=0;n<size;n++){
       const i=(n+start)%size,x=i%width,y=Math.floor(i/width);
@@ -1097,22 +2052,166 @@ class World {
       const ambient=stress*(.23+.77*(1-local));
       const hazard=ambient+(1-ambient)*applied;
       let mask=actionBit(EAT)|actionBit(REST);
-      if(open.length&&stage!==2)mask|=actionBit(SEARCH);
+      const mBonded=morphMode!=='off'&&(a.mColonyId||0)>0&&(a.bonds||0)>=2;
+      if(open.length&&stage!==2&&!mBonded)mask|=actionBit(SEARCH);
       if(rivals.length)mask|=actionBit(COMPETE);
       if(hazard>.02)mask|=actionBit(SHELTER);
       if(open.length&&a.energy>=1.38)mask|=actionBit(DIVIDE);
       const action=this.chooseAction(this.food[i],hazard,kin.length,rivals.length,a.energy,local,mask,a.offsets,a);
+      if(this.brain)this.brain.observe(a,action,this.actionScores);
       a.action=action;
-      const uptake=Math.min(this.food[i],(.039+(action===EAT?.023:0))*(1-.16*a.adhesion));
+      const inColony=symMode!=='off'&&(a.colonyId||0)>0;
+      const role=(inColony&&symMode==='specialized')?(a.role||0):0;
+      let uptakeMult=1;
+      if(role===1)uptakeMult=1+SYMBIO_RULES.foragerUptakeBonus;
+      else if(role===2)uptakeMult=1-SYMBIO_RULES.guardianUptakePenalty;
+      const inMorphColony=morphMode!=='off'&&(a.mColonyId||0)>0;
+      const mRole=(inMorphColony&&morphMode==='morphogenesis')?(a.mRole||0):0;
+      if(mRole===1)uptakeMult*=1+MORPHO_RULES.coreUptakeBonus;
+      else if(mRole===2)uptakeMult*=1-MORPHO_RULES.guardUptakePenalty;
+      const uptake=Math.min(this.food[i],(.039+(action===EAT?.023:0))*(1-.16*a.adhesion)*uptakeMult);
       this.food[i]-=uptake;
-      const upkeep=(action===REST?.010:.013)+.009*a.membrane+.007*a.adhesion+.005*a.guard;
-      const exposure=hazard*(.056-.043*a.membrane)*(stage===2?.61:1)*(action===SHELTER?.52:1);
-      a.energy=Math.min(2.6,a.energy+uptake-upkeep-exposure);
+      let symUpkeep=0;
+      if(inColony){
+        symUpkeep=SYMBIO_RULES.junctionUpkeep+(role===1?SYMBIO_RULES.foragerUpkeep:role===2?SYMBIO_RULES.guardianUpkeep:role===3?SYMBIO_RULES.conduitUpkeep:0);
+      }
+      let morphUpkeep=0;
+      if(morphMode!=='off'){
+        const sens=a.signalSensitivity??MORPHO_RULES.sensitivityDefault;
+        morphUpkeep+=MORPHO_RULES.sensitivityUpkeep*sens;
+        if(inMorphColony){
+          const bCost=MORPHO_RULES.bondUpkeep*(a.bonds||0);
+          morphUpkeep+=bCost;
+          this.morphoStats.bondTicks+=(a.bonds||0);
+          this.morphoStats.totalBondCost+=bCost;
+          if(mRole===1)morphUpkeep+=MORPHO_RULES.coreUpkeep;
+          else if(mRole===2)morphUpkeep+=MORPHO_RULES.guardUpkeep;
+          else if(mRole===3)morphUpkeep+=MORPHO_RULES.budUpkeep;
+        }
+      }
+      const brainUpkeep=this.brain?this.brain.upkeepCost(a):0;
+      const upkeep=(action===REST?.010:.013)+.009*a.membrane+.007*a.adhesion+.005*a.guard+symUpkeep+morphUpkeep+brainUpkeep;
+      let symHazardMult=1;
+      if(inColony&&symMode==='specialized'){
+        if(role===2)symHazardMult=1-SYMBIO_RULES.guardianHazardReduction;
+        else{
+          for(const j of kin){
+            const k=this.cells[j];
+            if(k&&k.colonyId===a.colonyId&&k.role===2){symHazardMult=1-SYMBIO_RULES.guardianAllyShield;break;}
+          }
+        }
+      }
+      let morphHazardMult=1;
+      if(inMorphColony){
+        if((a.bonds||0)>=2)morphHazardMult*=1-MORPHO_RULES.bondCohesionShield;
+        if(morphMode==='morphogenesis'){
+          if(mRole===2)morphHazardMult*=1-MORPHO_RULES.guardHazardReduction;
+          else{
+            for(const j of kin){
+              const k=this.cells[j];
+              if(k&&k.mColonyId===a.mColonyId&&k.mRole===2){morphHazardMult*=1-MORPHO_RULES.guardAllyShield;break;}
+            }
+          }
+          // Morphogen emission from border/stress or rich core
+          let emitted=0;
+          if(open.length&&(hazard>.20||rivals.length)){
+            emitted=MORPHO_RULES.alarmEmission*hazard+(rivals.length?MORPHO_RULES.rivalEmission:0);
+          }else if(a.energy>=1.35){
+            emitted=MORPHO_RULES.growthEmission;
+          }
+          if(emitted>0){
+            const prevM=this.morphogen[i];
+            this.morphogen[i]=Math.min(1,prevM+emitted);
+            this.morphoStats.signalEmitted+=this.morphogen[i]-prevM;
+          }
+        }
+      }
+      const exposure=hazard*(.056-.043*a.membrane)*(stage===2?.61:1)*(action===SHELTER?.52:1)*symHazardMult*morphHazardMult;
+      if(this.adaptationMode==='off')a.energy=Math.min(2.6,a.energy+uptake-upkeep-exposure);
+      else{
+        const adaptation=acclimate(a.memory,hazard,exposure),stats=this.adaptationStats;
+        a.energy=Math.min(2.6,a.energy+uptake-upkeep-exposure+adaptation.avoided-adaptation.cost);
+        a.memory=adaptation.next;
+        stats.processed++;stats.baselineExposure+=exposure;stats.avoided+=adaptation.avoided;stats.cost+=adaptation.cost;
+      }
+      if(inColony&&kin.length&&a.energy>.75){
+        let neediest=null,minE=a.energy;
+        for(const j of kin){
+          const k=this.cells[j];
+          if(k&&k.colonyId===a.colonyId&&k.energy<minE){minE=k.energy;neediest=k;}
+        }
+        if(neediest&&(a.energy-neediest.energy)>SYMBIO_RULES.transferMinDiff){
+          const rate=role===3?SYMBIO_RULES.conduitTransferRate:SYMBIO_RULES.baseTransferRate;
+          const lossFrac=role===3?SYMBIO_RULES.conduitTransferLoss:SYMBIO_RULES.baseTransferLoss;
+          const sent=Math.min((a.energy-neediest.energy)*rate,a.energy-.45);
+          if(sent>0){
+            const lost=sent*lossFrac;
+            a.energy-=sent;
+            neediest.energy=Math.min(2.6,neediest.energy+sent-lost);
+            this.symbioStats.energyTransfers++;
+            this.symbioStats.energyShared+=sent-lost;
+            this.symbioStats.transportLoss+=lost;
+          }
+        }
+        if(role===3&&this.adaptationMode!=='off'&&(a.memory??0)>.15){
+          for(const j of kin){
+            const k=this.cells[j];
+            if(k&&k.colonyId===a.colonyId&&(k.memory??0)<a.memory){
+              k.memory=clamp(k.memory+(a.memory-k.memory)*SYMBIO_RULES.immuneSignalRate,0,1);
+              this.symbioStats.immuneSignals++;
+            }
+          }
+        }
+      }
+      if(inMorphColony&&kin.length&&a.energy>.75){
+        let neediest=null,minE=a.energy;
+        for(const j of kin){
+          const k=this.cells[j];
+          if(k&&k.mColonyId===a.mColonyId&&k.energy<minE){minE=k.energy;neediest=k;}
+        }
+        if(neediest&&(a.energy-neediest.energy)>MORPHO_RULES.transferMinDiff){
+          const sent=Math.min((a.energy-neediest.energy)*MORPHO_RULES.transferRate,a.energy-.45);
+          if(sent>0){
+            const lost=sent*MORPHO_RULES.transferLoss;
+            a.energy-=sent;
+            neediest.energy=Math.min(2.6,neediest.energy+sent-lost);
+            this.morphoStats.energyTransfers++;
+            this.morphoStats.energyShared+=sent-lost;
+            this.morphoStats.transportLoss+=lost;
+          }
+        }
+      }
       if(action===COMPETE){
         const rivalIndex=rivals[Math.floor(r()*rivals.length)];
         const b=this.cells[rivalIndex];
-        b.energy-=.055+.11*a.guard*(1-b.guard*.76);
-        if(b.energy<=0)this.remove(rivalIndex);
+        let attackMult=1,defenseMult=1;
+        if(inColony&&symMode==='specialized'){
+          let allyGuardians=0;
+          for(const j of kin){
+            const k=this.cells[j];
+            if(k&&k.colonyId===a.colonyId&&k.role===2)allyGuardians++;
+          }
+          attackMult=1+Math.min(SYMBIO_RULES.guardianMaxCombatBonus,allyGuardians*SYMBIO_RULES.guardianCombatBonus);
+          this.symbioStats.colonySkirmishes++;
+        }
+        if(symMode==='specialized'&&(b.colonyId||0)>0&&b.role===2){
+          defenseMult=1-SYMBIO_RULES.guardianAllyShield;
+        }
+        if(inMorphColony&&morphMode==='morphogenesis'){
+          let mGuards=0;
+          for(const j of kin){const k=this.cells[j];if(k&&k.mColonyId===a.mColonyId&&k.mRole===2)mGuards++;}
+          attackMult*=1+Math.min(MORPHO_RULES.guardMaxCombatBonus,mGuards*MORPHO_RULES.guardCombatBonus);
+          this.morphoStats.colonySkirmishes++;
+        }
+        if(morphMode==='morphogenesis'&&(b.mColonyId||0)>0&&b.mRole===2){
+          defenseMult*=1-MORPHO_RULES.guardAllyShield;
+        }
+        b.energy-=(.055+.11*a.guard*(1-b.guard*.76))*attackMult*defenseMult;
+        if(b.energy<=0){
+          if(inColony&&symMode==='specialized')this.symbioStats.colonyKills++;
+          if(inMorphColony&&morphMode==='morphogenesis')this.morphoStats.colonyKills++;
+          this.remove(rivalIndex);
+        }
         a.energy-=.014;
       }
       if(a.energy<=0||r()<.0009){
@@ -1124,14 +2223,33 @@ class World {
       for(const j of open)if(this.food[j]>this.food[target])target=j;
       if(action===DIVIDE&&a.energy>=1.38){
         const child={...a,gen:a.gen+1,energy:a.energy*.46,action:-1};
-        a.energy-=child.energy+.10;
-        if(r()<mutation*.7){
+        const divCost=(inMorphColony&&mRole===3)?(.10-MORPHO_RULES.budDivisionDiscount):.10;
+        a.energy-=child.energy+divCost;
+        const didMutate=r()<mutation*.7;
+        if(didMutate){
           for(const gene of ['membrane','adhesion','guard'])child[gene]=clamp(child[gene]+(r()-.5)*.37,0,1);
           child.offsets=a.offsets.slice();
           for(let k=0;k<child.offsets.length;k++)if(r()<.32)child.offsets[k]=clamp(child.offsets[k]+(r()-.5)*.82,-3,3);
+          if(morphMode!=='off'){
+            const baseSens=a.signalSensitivity??MORPHO_RULES.sensitivityDefault;
+            child.signalSensitivity=clamp(baseSens+(r()-.5)*.30,0,1);
+          }
           this.mutations++;
+        }else if(morphMode!=='off'){
+          child.signalSensitivity=a.signalSensitivity??MORPHO_RULES.sensitivityDefault;
         }
+        const l=this.lineage;
+        if(l.nextId>=Number.MAX_SAFE_INTEGER-1)throw RangeError('Lineage ID quota');
+        child.lineage={id:l.nextId++,parent:a.lineage.id,root:a.lineage.root,born:t,mutated:didMutate};
+        l.births++;
+        if(this.adaptationMode!=='off'){
+          child.memory=this.adaptationMode==='inherited'?a.memory*ADAPTATION_RULES.inheritance:0;
+          if(child.memory>0)this.adaptationStats.transmitted++;
+        }
+        if(symMode!=='off'){child.colonyId=0;child.colonySize=1;child.role=0;}
+        if(morphMode!=='off'){child.mColonyId=a.mColonyId||0;child.mColonySize=1;child.mColonyAge=0;child.mRole=0;child.bonds=0;}
         this.cells[target]=child;
+        if(this.brain)this.brain.birth(a,child);
       }else if(action===SEARCH&&this.food[target]>this.food[i]+.035){
         this.cells[target]=a;
         this.cells[i]=null;
@@ -1143,53 +2261,40 @@ class World {
       const kinCount=adjacent[i].reduce((count,j)=>count+Number(this.cells[j]?.family===organism.family),0);
       organism.stage=stageFor(organism,kinCount);
     }
+    if(symMode!=='off')updateColonyStructure(this);
+    if(morphMode!=='off')reconcileMorphoColonies(this,false);
+    if(this.brain)this.brain.endTick(this);
+    if(this._endBioTick)this._endBioTick();
   }
 }
 
 
-// Bounded on-policy rollout from a separate copy of the current world.
-// No RNG is used by the observer; the displayed world is never advanced here.
+// PR #221 fixed-offset PPO contract. Dynamic v7 adapters require a separate verified replay.
 class BioLabTrainingRollout {
   constructor(live,config,requireNative=true){
+    if(live.brainMode!=='off')throw Error('Disable adaptive brain for fixed-offset PPO');
     const native=nativePolicyTables.get(live.model);
     if(requireNative&&!native)throw Error('Connect native policy first');
-    this.world=World.fromState(live.exportState());
-    if(native)nativePolicyTables.set(this.world.model,native);
-    this.config={...config};
-    this.startTick=this.world.time;
-    this.index=0;
-    this.rows=new Map(this.world.cells.filter(Boolean).slice(0,32)
-      .map((cell,i)=>[cell,{id:i+1,steps:[],terminal:false,bootstrap:null}]));
-    const original=this.world.chooseAction;
-    const session=this;
+    this.world=World.fromState(live.exportState());if(native)nativePolicyTables.set(this.world.model,native);
+    this.config={...config};this.startTick=this.world.time;this.index=0;
+    this.rows=new Map(this.world.cells.filter(Boolean).slice(0,32).map(cell=>[cell,{id:cell.lineage.id,steps:[],terminal:false,bootstrap:null}]));
+    const original=this.world.chooseAction,session=this;
     this.world.chooseAction=function(food,hazard,kin,rivals,energy,light,mask,offsets,cell){
-      const action=original.call(this,food,hazard,kin,rivals,energy,light,mask,offsets);
-      const tr=session.rows.get(cell);
-      if(!tr||tr.terminal)return action;
-      const obs=Float32Array.from([Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,
-        Math.round(clamp(energy/2.6,0,1)*3)/3,Math.round(light*3)/3,...Array(58).fill(0)]);
+      const action=original.call(this,food,hazard,kin,rivals,energy,light,mask,offsets,cell);
+      const tr=session.rows.get(cell);if(!tr||tr.terminal)return action;
+      const obs=Array.from(Float32Array.from([Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,Math.round(clamp(energy/2.6,0,1)*3)/3,Math.round(light*3)/3,...Array(58).fill(0)]));
       const offset=Array.from(offsets);
-      if(session.index===9){tr.bootstrap={obs:Array.from(obs),mask,offset};return action;}
-      const total=this.actionScores.reduce((a,b)=>a+b,0);
-      const p=this.actionScores[action]/total;
-      if(!(p>0&&p<=1))throw Error('Invalid behavior probability');
-      tr.steps.push({tick:this.time,obs:Array.from(obs),mask,offset,action,
-        logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});
-      return action;
+      if(session.index===9){tr.bootstrap={obs,mask,offset};return action;}
+      const p=this.actionScores[action]/this.actionScores.reduce((a,b)=>a+b,0);
+      if(!(p>0&&p<=1))throw Error('Invalid probability');
+      tr.steps.push({tick:this.time,obs,mask,offset,action,logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});return action;
     };
   }
   advance(){
-    if(this.index>=9)throw Error('Rollout complete');
-    this.index++;
-    const phase=Math.floor(this.world.time/160)%3;
-    const config={...this.config};
-    config.stress=Math.min(1,config.stress*[.65,1.65,1.05][phase]+(phase===1?.08:0));
-    config.food*=phase===1?.72:1;
-    this.world.step(config);
+    if(this.index>=9)throw Error('Rollout complete');this.index++;
+    this.world.step(phasedConfig(this.config,this.world.time));
     const living=new Set(this.world.cells.filter(Boolean));
-    for(const [cell,tr] of this.rows){
-      if(tr.terminal||!tr.steps.length)continue;
-      const last=tr.steps[tr.steps.length-1];
+    for(const [cell,tr] of this.rows){if(tr.terminal||!tr.steps.length)continue;const last=tr.steps[tr.steps.length-1];
       if(this.index===9&&tr.bootstrap)continue;
       if(!living.has(cell)){last.reward=-1;tr.terminal=true;tr.bootstrap=null;}
       else if(last.tick===this.world.time)last.reward=clamp(cell.energy-last.before,-1,1);
@@ -1198,11 +2303,9 @@ class BioLabTrainingRollout {
     const trajectories=Array.from(this.rows.values()).filter(tr=>tr.steps.length);
     if(trajectories.some(tr=>!tr.terminal&&!tr.bootstrap))throw Error('Missing bootstrap');
     for(const tr of trajectories)for(const row of tr.steps)delete row.before;
-    return {index:9,startTick:this.startTick,policy:btoa(String.fromCharCode(...policySource.get(this.world.model))),
-      trajectories,nativeDecisions:this.world.nativeDecisions||0};
+    return {index:9,startTick:this.startTick,policy:btoa(String.fromCharCode(...policySource.get(this.world.model))),trajectories,nativeDecisions:this.world.nativeDecisions||0};
   }
 }
-
 // A separate session envelope preserves the inputs required for future ticks.
 // World LPBIOLAB1 remains unchanged and independently validated.
 function readWorldSession(saved){
@@ -1217,11 +2320,284 @@ function readWorldSession(saved){
   return {seed:saved.seed,config,world:World.fromState(saved.world)};
 }
 
+// Read-only population statistics: no extra draws from the world's RNG.
+function populationMetrics(w){
+  const keys=['membrane','adhesion','guard'];
+  const sums=[0,0,0],squares=[0,0,0],stages=[0,0,0],family=[0,0,0,0,0],roots=new Map();
+  let n=0,known=0,maxGen=0,genSum=0;
+  for(const a of w.cells)if(a){
+    n++;stages[a.stage]++;family[a.family]++;maxGen=Math.max(maxGen,a.gen);genSum+=a.gen;
+    for(let i=0;i<keys.length;i++){const x=a[keys[i]];sums[i]+=x;squares[i]+=x*x;}
+    if(a.lineage.root!==null){known++;roots.set(a.lineage.root,(roots.get(a.lineage.root)||0)+1);}
+  }
+  let h=0,dominant=0;for(const count of roots.values()){const f=count/known;h-=f*Math.log(f);dominant=Math.max(dominant,f);}
+  const traits=Object.fromEntries(keys.map((key,i)=>[key,{mean:n?sums[i]/n:null,sd:n?Math.sqrt(Math.max(0,squares[i]/n-(sums[i]/n)**2)):null}]));
+  return {tick:w.time,population:n,stages,family,knownRoots:known,rootCount:roots.size,rootCoverage:n?known/n:null,
+    effectiveRoots:known?Math.exp(h):null,dominantRootShare:known?dominant:null,maxGeneration:n?maxGen:null,meanGeneration:n?genSum/n:null,
+    traits,births:w.lineage.births,deaths:w.lineage.deaths,mutations:w.mutations};
+}
+function adaptationMetrics(w){
+  let population=0,sum=0;
+  for(const a of w.cells)if(a){population++;sum+=a.memory??0;}
+  const s=w.adaptationStats;
+  return {mode:w.adaptationMode,meanMemory:population?sum/population:null,...s,netAvoidedExposure:s.avoided-s.cost};
+}
+function symbiogenesisMetrics(w){
+  const roles=[0,0,0,0],colonies=new Map();
+  let pop=0,inColony=0;
+  for(const a of w.cells)if(a){
+    pop++;
+    if(w.symbiogenesisMode!=='off'){
+      const rl=a.role||0;roles[rl]++;
+      if((a.colonyId||0)>0){inColony++;colonies.set(a.colonyId,(colonies.get(a.colonyId)||0)+1);}
+    }
+  }
+  const sizes=[...colonies.values()];
+  const maxColonySize=sizes.length?Math.max(...sizes):0;
+  const meanColonySize=sizes.length?inColony/sizes.length:0;
+  const specCount=roles[1]+roles[2]+roles[3];
+  let roleH=0;
+  if(specCount>0){
+    for(let r=1;r<=3;r++)if(roles[r]>0){const f=roles[r]/specCount;roleH-=f*Math.log(f);}
+  }
+  return {
+    mode:w.symbiogenesisMode,
+    colonyCount:sizes.length,
+    inColonyCount:inColony,
+    colonyShare:pop?inColony/pop:null,
+    maxColonySize,
+    meanColonySize,
+    roles,
+    specializedCount:specCount,
+    effectiveRoles:specCount?Math.exp(roleH):null,
+    ...w.symbioStats
+  };
+}
+function morphogenesisMetrics(w){
+  const roles=[0,0,0,0];
+  let pop=0,inColony=0,sensSum=0,bondSum=0,morphSum=0;
+  for(let i=0;i<size;i++){
+    morphSum+=w.morphogen[i];
+    const a=w.cells[i];
+    if(!a)continue;
+    pop++;
+    if(w.morphogenesisMode!=='off'){
+      roles[a.mRole||0]++;
+      if((a.mColonyId||0)>0)inColony++;
+      sensSum+=a.signalSensitivity??MORPHO_RULES.sensitivityDefault;
+      bondSum+=a.bonds||0;
+    }
+  }
+  const active=[...w.morphoColonies.values()];
+  const meanActiveAge=active.length?active.reduce((s,c)=>s+c.age,0)/active.length:0;
+  const maxActiveAge=active.length?Math.max(...active.map(c=>c.age)):0;
+  const maxActiveSize=active.length?Math.max(...active.map(c=>c.size)):0;
+  const allAges=[...active.map(c=>c.age),...w.morphoArchive.map(c=>c.age)];
+  const countAge20=allAges.filter(x=>x>=20).length;
+  const countAge50=allAges.filter(x=>x>=50).length;
+  return {
+    mode:w.morphogenesisMode,
+    activeColonies:active.length,
+    inColonyCount:inColony,
+    colonyShare:pop?inColony/pop:null,
+    meanActiveAge,maxActiveAge,maxActiveSize,
+    meanSensitivity:pop&&w.morphogenesisMode!=='off'?sensSum/pop:null,
+    meanBonds:inColony?bondSum/inColony:0,
+    meanMorphogen:morphSum/size,
+    roles,
+    archivedColonies:w.morphoArchive.length,
+    coloniesAge20Plus:countAge20,
+    coloniesAge50Plus:countAge50,
+    ...w.morphoStats
+  };
+}
+function brainMetrics(w){
+  if(!w.brain)return {mode:'off',activeAdapters:0,colonyAdapters:0,decisions:0,colonyDecisions:0,updates:0,colonyUpdates:0,terminal:0,colonyTerminal:0,unobservedDeaths:0,energyCost:0,colonyCost:0,energySavedBySharing:0,colonyInheritances:0,colonyMergesFused:0,weightL1:0};
+  let colAdapters=0;
+  for(const k of w.brain.records.keys())if(k[0]==='c')colAdapters++;
+  return {mode:w.brain.mode,activeAdapters:w.brain.records.size,colonyAdapters:colAdapters,...w.brain.stats};
+}
+function phasedConfig(config,t){
+  const phase=Math.floor(t/160)%3;
+  return {food:config.food*(phase===1?.72:1),stress:Math.min(1,config.stress*[.65,1.65,1.05][phase]+(phase===1?.08:0)),mutation:config.mutation};
+}
+function makePairedExperiment(state,food,mutation,ticks=400){
+  if(!Number.isInteger(ticks)||ticks<1||ticks>1000||![food,mutation].every(x=>Number.isFinite(x)&&x>=0&&x<=1))throw RangeError('Invalid experiment settings');
+  const arms=[.15,.75].map(stress=>{
+    const w=World.fromState(state);const initial=populationMetrics(w);
+    return {stress,w,initial,peak:initial.population,firstStage:[0,1,2].map(i=>initial.stages[i]?w.time:null),samples:[initial]};
+  });
+  let elapsed=0;
+  return {get elapsed(){return elapsed;},ticks,advance(count=5){
+    if(!Number.isInteger(count)||count<1||count>100)throw RangeError('Invalid batch');
+    for(let i=0;i<count&&elapsed<ticks;i++){
+      for(const arm of arms){
+        arm.w.step(phasedConfig({food,stress:arm.stress,mutation},arm.w.time));
+        let n=0;for(const a of arm.w.cells)if(a){n++;if(arm.firstStage[a.stage]===null)arm.firstStage[a.stage]=arm.w.time;}
+        arm.peak=Math.max(arm.peak,n);
+      }
+      elapsed++;
+      if(elapsed%20===0||elapsed===ticks)for(const arm of arms)arm.samples.push(populationMetrics(arm.w));
+    }
+    return elapsed===ticks;
+  },report(){return {format:'LPBIOLAB_PAIRED1',completed:elapsed===ticks,elapsed,ticks,startTick:state.time,food,mutation,weightsTrained:false,
+      arms:arms.map(a=>({stress:a.stress,initial:a.initial,final:populationMetrics(a.w),peak:a.peak,firstStage:a.firstStage.slice(),samples:a.samples.slice()}))};}};
+}
+
+function makeAdaptationExperiment(state,food,mutation,stress,ticks=400){
+  if(!Number.isInteger(ticks)||ticks<1||ticks>1000||![food,mutation,stress].every(x=>Number.isFinite(x)&&x>=0&&x<=1))throw RangeError('Invalid experiment settings');
+  const arms=ADAPTATION_MODES.map(mode=>{
+    const w=World.fromState(state);resetAdaptation(w,mode);
+    const read=()=>({...populationMetrics(w),adaptation:adaptationMetrics(w)});
+    const initial=read();return {mode,w,read,initial,peak:initial.population,samples:[initial]};
+  });
+  let elapsed=0;
+  return {get elapsed(){return elapsed;},ticks,advance(count=5){
+    if(!Number.isInteger(count)||count<1||count>100)throw RangeError('Invalid batch');
+    for(let i=0;i<count&&elapsed<ticks;i++){
+      for(const a of arms){a.w.step(phasedConfig({food,stress,mutation},a.w.time));let n=0;for(const c of a.w.cells)if(c)n++;a.peak=Math.max(a.peak,n);}
+      elapsed++;
+      if(elapsed%20===0||elapsed===ticks)for(const a of arms)a.samples.push(a.read());
+    }return elapsed===ticks;
+  },report(){return {format:'LPBIOLAB_ADAPTATION1',completed:elapsed===ticks,elapsed,ticks,startTick:state.time,food,mutation,stress,initialMemoryReset:true,rules:{...ADAPTATION_RULES},weightsTrained:false,
+    arms:arms.map(a=>({mode:a.mode,initial:a.initial,final:a.read(),peak:a.peak,samples:a.samples.slice()}))};}};
+}
+function makeSymbiogenesisExperiment(state,food,mutation,stress,ticks=400){
+  if(!Number.isInteger(ticks)||ticks<1||ticks>1000||![food,mutation,stress].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+    throw RangeError('Invalid symbiogenesis experiment settings');
+  const arms=SYMBIOGENESIS_MODES.map(mode=>{
+    const w=World.fromState(state);
+    resetSymbiogenesis(w,mode);
+    const read=()=>({...populationMetrics(w),adaptation:adaptationMetrics(w),symbiogenesis:symbiogenesisMetrics(w)});
+    const initial=read();
+    return {symbioMode:mode,w,read,initial,peak:initial.population,samples:[initial]};
+  });
+  let elapsed=0;
+  return {
+    get elapsed(){return elapsed;},
+    ticks,
+    advance(count=5){
+      if(!Number.isInteger(count)||count<1||count>100)throw RangeError('Invalid batch');
+      for(let i=0;i<count&&elapsed<ticks;i++){
+        for(const a of arms){
+          a.w.step(phasedConfig({food,stress,mutation},a.w.time));
+          let n=0;for(const c of a.w.cells)if(c)n++;
+          a.peak=Math.max(a.peak,n);
+        }
+        elapsed++;
+        if(elapsed%20===0||elapsed===ticks)for(const a of arms)a.samples.push(a.read());
+      }
+      return elapsed===ticks;
+    },
+    report(){
+      return {
+        format:'LPBIOLAB_SYMBIO1',
+        completed:elapsed===ticks,
+        elapsed,ticks,startTick:state.time,
+        food,mutation,stress,
+        adaptationMode:arms[0].w.adaptationMode,
+        rules:{...SYMBIO_RULES},
+        weightsTrained:false,
+        arms:arms.map(a=>({symbioMode:a.symbioMode,initial:a.initial,final:a.read(),peak:a.peak,samples:a.samples.slice()}))
+      };
+    }
+  };
+}
+function makeMorphogenesisExperiment(state,food,mutation,stress,ticks=400){
+  if(!Number.isInteger(ticks)||ticks<1||ticks>1000||![food,mutation,stress].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+    throw RangeError('Invalid morphogenesis experiment settings');
+  const arms=MORPHO_MODES.map(mode=>{
+    const w=World.fromState(state);
+    resetSymbiogenesis(w,'off');
+    resetMorphogenesis(w,mode);
+    const read=()=>({...populationMetrics(w),adaptation:adaptationMetrics(w),morphogenesis:morphogenesisMetrics(w)});
+    const initial=read();
+    return {morphoMode:mode,w,read,initial,peak:initial.population,samples:[initial]};
+  });
+  let elapsed=0;
+  return {
+    get elapsed(){return elapsed;},
+    ticks,
+    advance(count=5){
+      if(!Number.isInteger(count)||count<1||count>100)throw RangeError('Invalid batch');
+      for(let i=0;i<count&&elapsed<ticks;i++){
+        for(const a of arms){
+          a.w.step(phasedConfig({food,stress,mutation},a.w.time));
+          let n=0;for(const c of a.w.cells)if(c)n++;
+          a.peak=Math.max(a.peak,n);
+        }
+        elapsed++;
+        if(elapsed%20===0||elapsed===ticks)for(const a of arms)a.samples.push(a.read());
+      }
+      return elapsed===ticks;
+    },
+    report(){
+      return {
+        format:'LPBIOLAB_MORPHO1',
+        completed:elapsed===ticks,
+        elapsed,ticks,startTick:state.time,
+        food,mutation,stress,
+        adaptationMode:arms[0].w.adaptationMode,
+        rules:{...MORPHO_RULES},
+        weightsTrained:false,
+        arms:arms.map(a=>({morphoMode:a.morphoMode,initial:a.initial,final:a.read(),peak:a.peak,samples:a.samples.slice()}))
+      };
+    }
+  };
+}
+function makeCollectiveBrainExperiment(state,food,mutation,stress,ticks=400){
+  if(!Number.isInteger(ticks)||ticks<1||ticks>1000||![food,mutation,stress].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+    throw RangeError('Invalid collective brain experiment settings');
+  const armModes=['individual','collective_sham','collective_roles'];
+  const arms=armModes.map(mode=>{
+    const w=World.fromState(state);
+    resetSymbiogenesis(w,'off');
+    resetMorphogenesis(w,'morphogenesis');
+    resetCollectiveBrain(w,mode);
+    const read=()=>({...populationMetrics(w),adaptation:adaptationMetrics(w),morphogenesis:morphogenesisMetrics(w),collectiveBrain:brainMetrics(w)});
+    const initial=read();
+    return {brainMode:mode,w,read,initial,peak:initial.population,popTicks:0,stressPopTicks:0,samples:[initial]};
+  });
+  let elapsed=0;
+  return {
+    get elapsed(){return elapsed;},
+    ticks,
+    advance(count=5){
+      if(!Number.isInteger(count)||count<1||count>100)throw RangeError('Invalid batch');
+      for(let i=0;i<count&&elapsed<ticks;i++){
+        for(const a of arms){
+          a.w.step(phasedConfig({food,stress,mutation},a.w.time));
+          let n=0;for(const c of a.w.cells)if(c)n++;
+          a.popTicks+=n;
+          if(elapsed>=160&&elapsed<320)a.stressPopTicks+=n;
+          a.peak=Math.max(a.peak,n);
+        }
+        elapsed++;
+        if(elapsed%20===0||elapsed===ticks)for(const a of arms)a.samples.push(a.read());
+      }
+      return elapsed===ticks;
+    },
+    report(){
+      return {
+        format:'LPBIOLAB_BRAIN1',
+        completed:elapsed===ticks,
+        elapsed,ticks,startTick:state.time,
+        food,mutation,stress,
+        adaptationMode:arms[0].w.adaptationMode,
+        rules:{...BRAIN_RULES},
+        baseLPS2Trained:false,
+        adapterWeightsTrained:true,
+        weightsTrained:false,
+        arms:arms.map(a=>({brainMode:a.brainMode,initial:a.initial,final:a.read(),peak:a.peak,popTicks:a.popTicks,stressPopTicks:a.stressPopTicks,samples:a.samples.slice()}))
+      };
+    }
+  };
+}
 const byId=id=>document.getElementById(id);
 const canvas=byId('world'),ctx=canvas.getContext('2d'),frame=ctx.createImageData(width,height);
 const chart=byId('chart'),plot=chart.getContext('2d');
 const rgbFromHex=color=>color.match(/\w\w/g).map(hex=>parseInt(hex,16));
-const familyRGB=colors.map(rgbFromHex),stageRGB=palette.map(rgbFromHex);
+const familyRGB=colors.map(rgbFromHex),stageRGB=palette.map(rgbFromHex),roleRGB=ROLE_PALETTE.map(rgbFromHex),morphRoleRGB=MORPHO_ROLE_PALETTE.map(rgbFromHex);
 const sliders=['food','stress','mutation'];
 const tools=[...document.querySelectorAll('[data-tool]')];
 const stages=names.map((name,i)=>{
@@ -1236,7 +2612,11 @@ const legends={
   family:'Цвет микроба показывает его линию.',
   stage:'Фиолетовый — репликаторы, мятный — клетки, оранжевый — группы.',
   food:'Чем ярче бирюзовый, тем больше пищи в этой точке.',
-  stress:'Чем ярче розовый, тем выше локальный стресс.'
+  stress:'Чем ярче розовый, тем выше локальный стресс.',
+  colony:'Яркие клетки входят в многоклеточные колонии (≥3 родичей, адгезия ≥30%).',
+  role:'Роли в колониях: мятный — Добытчик/Ядро, коралловый — Защитник/Страж, синий/золотой — Координатор/Почка.',
+  morphogen:'Диффузия химического сигнала (морфогена): яркий золотисто-бирюзовый — высокая концентрация.',
+  colonyAge:'Возраст устойчивых колоний: чем ярче жёлто-зелёный, тем дольше живёт колония.'
 };
 const guidance={
   inspect:'Выберите микроба для осмотра.',
@@ -1263,6 +2643,30 @@ function paintMap(){
       r=12+food*44;g=14+food*192;b=30+food*156;
     }else if(layer==='stress'){
       r=12+stress*224;g=14+stress*58;b=30+stress*108;
+    }else if(layer==='colony'){
+      if(a){
+        const inCol=(a.colonyId||0)>0;
+        const br=inCol?Math.min(1.25,.85+a.energy*.15):.30;
+        [r,g,b]=familyRGB[a.family].map(v=>Math.min(255,v*br));
+      }
+    }else if(layer==='role'){
+      if(a){
+        const useM=world.morphogenesisMode==='morphogenesis';
+        const rl=useM?(a.mRole||0):(a.role||0);
+        const pal=useM?morphRoleRGB:roleRGB;
+        const br=rl?1.1:.42;
+        [r,g,b]=pal[rl].map(v=>Math.min(255,v*br));
+      }
+    }else if(layer==='morphogen'){
+      const mVal=world.morphogen[i]||0;
+      r=14+mVal*235;g=18+mVal*210;b=36+mVal*90;
+    }else if(layer==='colonyAge'){
+      if(a&&(a.mColonyId||0)>0){
+        const ageNorm=Math.min(1,(a.mColonyAge||1)/40);
+        r=60+ageNorm*190;g=140+ageNorm*115;b=90*(1-ageNorm)+40;
+      }else if(a){
+        r=48;g=45;b=68;
+      }
     }else if(a){
       const source=layer==='stage'?stageRGB[a.stage]:familyRGB[a.family];
       const brightness=Math.min(1.2,.66+a.stage*.08+a.energy*.16);
@@ -1295,7 +2699,23 @@ function setText(id,text){
   if(el.textContent!==text)el.textContent=text;
 }
 
+// Show only recorded parent links; truncated history never invents ancestors.
+function ancestryText(organism){
+  const known=new Map(world.lineage.archive.map(a=>[a.id,a]));
+  for(const a of world.cells)if(a)known.set(a.lineage.id,lineageRecord(a));
+  let entry=lineageRecord(organism);const chain=[];
+  for(let depth=0;depth<12;depth++){
+    chain.push('#'+entry.id+' (пок. '+entry.gen+')');
+    if(entry.parent===null){chain.push(entry.root===entry.id?'основатель':'история до начала учёта неизвестна');break;}
+    const parent=known.get(entry.parent);
+    if(!parent){chain.push('#'+entry.parent+' вне архива');break;}
+    if(depth===11){chain.push('…');break;}
+    entry=parent;
+  }
+  return 'Родословная: '+chain.join(' ← ');
+}
 function renderInspector(){
+  byId('ancestry').hidden=true;
   const traits=byId('traits');
   if(!target){
     setText('targetPosition','');
@@ -1321,12 +2741,29 @@ function renderInspector(){
     setText('inspect',(lost?'Микроб погиб. ':'')+'Пища '+percent(world.food[index])+' · Локальный стресс '+percent(world.hazard[index]));
     return;
   }
-  setText('inspect','Линия '+(organism.family+1)+' · '+['Репликатор','Клетка','Участник клеточной группы'][organism.stage]);
+  const l=organism.lineage;
+  setText('inspect','Линия '+(organism.family+1)+' · '+['Репликатор','Клетка','Участник клеточной группы'][organism.stage]+
+    ' · ID '+l.id+' · Родитель '+(l.parent??'не записан')+' · Основатель '+(l.root??'неизвестен')+
+    ' · Рождение '+(l.born??'не записано')+' · Мутация при делении '+(l.mutated===null?'не записана':l.mutated?'да':'нет'));
+  setText('ancestry',ancestryText(organism));byId('ancestry').hidden=false;
   setText('generation',number.format(organism.gen));
   setText('energy',organism.energy.toFixed(2).replace('.',','));
   setText('membrane',percent(organism.membrane));
   setText('adhesion',percent(organism.adhesion));
   setText('guard',percent(organism.guard));
+  setText('acclimation',world.adaptationMode==='off'?'—':percent(organism.memory));
+  if(world.morphogenesisMode!=='off'){
+    setText('colonyInfo',(organism.mColonyId||0)>0?('#'+organism.mColonyId+' · '+organism.mColonySize+' кл. · возр. '+organism.mColonyAge):'одиночка');
+    setText('roleInfo',world.morphogenesisMode==='morphogenesis'?MORPHO_ROLE_NAMES[organism.mRole||0]:'Связанная');
+    setText('sensitivityInfo',percent(organism.signalSensitivity??MORPHO_RULES.sensitivityDefault));
+    setText('morphogenInfo',percent(world.morphogen[y*width+x]||0)+' · связей '+(organism.bonds||0));
+  }else{
+    setText('colonyInfo',world.symbiogenesisMode==='off'?'выкл.':((organism.colonyId||0)>0?('#'+organism.colonyId+' · '+organism.colonySize+' кл.'):'одиночка'));
+    setText('roleInfo',world.symbiogenesisMode==='specialized'?ROLE_NAMES[organism.role||0]:(world.symbiogenesisMode==='colonial'?'Колониальная':'—'));
+    setText('sensitivityInfo','выкл.');
+    setText('morphogenInfo','—');
+  }
+  setText('brainInfo',world.brain?world.brain.recordL1(organism).toFixed(3):'выкл.');
   setText('decision',actions[organism.action]??'—');
 }
 
@@ -1343,6 +2780,11 @@ function recordPopulation(){
   setText('tick','Такт '+number.format(world.time));
   setText('phase',['Мягкая фаза','Рост стресса','Спад стресса'][phase()]);
   setText('lineages','Линий '+families.size+' из '+colors.length+' · Мутаций '+number.format(world.mutations));
+  updateLabMetrics();
+  const l=world.lineage;
+  setText('genealogy','Родословная · Рождений '+number.format(l.births)+' · Смертей '+number.format(l.deaths)+
+    ' · Записей архива '+number.format(l.archive.length)+' · Вне архива '+number.format(l.deaths-l.archive.length)+
+    (l.trackingStart?' · Учёт с такта '+number.format(l.trackingStart):' · Учёт с начала мира'));
   for(let i=1;i<counts.length;i++){
     if(counts[i]&&!seen[i]){
       seen[i]=true;
@@ -1369,20 +2811,15 @@ const phase=()=>Math.floor(Math.max(0,world.time-1)/160)%3;
 const radius=()=>Number(byId('radius').value);
 
 function redraw(){
-  const nativeStatus=byId('nativePolicyStatus');
-  if(nativeStatus)nativeStatus.textContent=nativePolicyTables.has(world.model)
-    ? 'StudentPolicyNet CPU LocalPilot · решений: '+number.format(world.nativeDecisions||0)
-    : 'Локальный JS-инференс LPS2 · CPU-таблица не подключена';
+  const label=byId('nativePolicyStatus');
+  if(label)label.textContent=nativePolicyTables.has(world.model)?'StudentPolicyNet CPU LocalPilot · решений: '+number.format(world.nativeDecisions||0):'Локальный JS-инференс LPS2 · CPU-таблица не подключена';
   renderInspector();
   paintMap();
 }
 
 function step(){
   const config=Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100]));
-  const nextPhase=Math.floor(world.time/160)%3;
-  config.stress=Math.min(1,config.stress*[.65,1.65,1.05][nextPhase]+(nextPhase===1?.08:0));
-  config.food*=nextPhase===1?.72:1;
-  world.step(config);
+  world.step(phasedConfig(config,world.time));
   recordPopulation();
   redraw();
 }
@@ -1396,8 +2833,14 @@ function setRunning(value){
 }
 
 function resetWorld(nextSeed){
+  cancelExperiment('Опыт остановлен: мир изменён.');
   seed=nextSeed;
+  diagnosticState.enabled=false;trainingRollout=null;
   world=new World(seededRandom(seed),model);
+  resetAdaptation(world,byId('adaptationMode').value);
+  resetSymbiogenesis(world,byId('symbiogenesisMode').value);
+  resetMorphogenesis(world,byId('morphogenesisMode').value);
+  resetCollectiveBrain(world,byId('brainMode').value);
   history=[];
   seen=[];
   target=null;
@@ -1561,8 +3004,8 @@ document.addEventListener('localpilot-import',e=>{
     loadPolicyFile(new File([bytes],name));
   }catch{setText('modelStatus','Не удалось получить веса LPS2 из LocalPilot.');}
 });
-document.addEventListener('localpilot-stop',()=>{trainingRollout=null;fileRequest++;setRunning(false);});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)setRunning(false);});
+document.addEventListener('localpilot-stop',()=>{trainingRollout=null;diagnosticState.enabled=false;fileRequest++;setRunning(false);cancelExperiment('Опыт остановлен командой STOP.');});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){setRunning(false);cancelExperiment('Опыт остановлен: вкладка скрыта.');}});
 byId('defaultModel').onclick=()=>{
   fileRequest++;
   model=getDefaultPolicy();
@@ -1576,8 +3019,8 @@ byId('defaultModel').onclick=()=>{
 // Native host calls these only on the packaged offline page. No JS file bridge.
 window.localpilotBioLabCheckpoint=Object.freeze({
   snapshot(){
-    fileRequest++;setRunning(false);stroke=null;
-    return {format:'LPBIOLAB_SESSION1',seed,
+    fileRequest++;setRunning(false);cancelExperiment('Опыт остановлен: сохранение мира.');stroke=null;
+    return {format:'LPBIOLAB_SESSION1',seed,pausedOnRestore:true,
       config:Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)])),
       world:world.exportState()};
   },
@@ -1585,8 +3028,10 @@ window.localpilotBioLabCheckpoint=Object.freeze({
     let next;
     try{next=readWorldSession(saved);}catch{return false;}
     // Do not alter the live world or policy until all validation succeeds.
+    cancelExperiment('Опыт остановлен: мир восстановлен.');
     fileRequest++;setRunning(false);
-    world=next.world;model=world.model;seed=next.seed;
+    diagnosticState.enabled=false;trainingRollout=null;
+    world=next.world;model=world.model;seed=next.seed;byId('adaptationMode').value=world.adaptationMode;byId('symbiogenesisMode').value=world.symbiogenesisMode;byId('morphogenesisMode').value=world.morphogenesisMode;byId('brainMode').value=world.brainMode;
     history=[];seen=[];target=null;hover=null;stroke=null;
     keyboardCursor=center();keyboardActive=false;
     byId('events').replaceChildren();
@@ -1602,70 +3047,124 @@ window.localpilotBioLabCheckpoint=Object.freeze({
   }
 });
 
-let trainingRollout=null;
-window.localpilotBioLabTrain=Object.freeze({
-  begin(){
-    try{
-      setRunning(false);stroke=null;fileRequest++;
-      trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])));
-      return true;
-    }catch{trainingRollout=null;return false;}
-  },
-  advance(){
-    try{
-      if(!trainingRollout)return {error:'no rollout'};
-      const result=trainingRollout.advance();
-      if(result.index===9)trainingRollout=null;
-      return result;
-    }catch{trainingRollout=null;return {error:'rollout rejected'};}
+let labJob=null,labReport=null,labRevision=0;
+const labPct=x=>x===null?'—':(x*100).toFixed(1)+'%';
+const labNum=x=>x===null?'—':x.toFixed(1);
+function updateLabMetrics(){
+  const m=populationMetrics(world),a=adaptationMetrics(world),sy=symbiogenesisMetrics(world),mg=morphogenesisMetrics(world),el=byId('labMetrics');el.replaceChildren();
+  for(const [label,value] of [['Основатели',String(m.rootCount)],['Эфф. число линий',labNum(m.effectiveRoots)],['Крупнейшая линия',labPct(m.dominantRootShare)],['Известное происхождение',labPct(m.rootCoverage)],['Макс. поколение',m.maxGeneration??'—'],['Память стресса',world.adaptationMode==='off'?'выкл.':labPct(a.meanMemory)],['Колонии',world.morphogenesisMode!=='off'?(mg.activeColonies+' (макс. возр. '+mg.maxColonyAge+')'):(world.symbiogenesisMode==='off'?'выкл.':(sy.colonyCount+' ('+labPct(sy.colonyShare)+')'))]]){
+    const box=document.createElement('div'),small=document.createElement('small'),b=document.createElement('b');small.textContent=label;b.textContent=value;box.append(small,b);el.append(box);
   }
-});
-// Native host sends a bounded derived table; no JavaScriptInterface and no network.
-window.localpilotBioLabNativePolicy=Object.freeze({
-  exportPolicy(){
-    setRunning(false);stroke=null;
-    const bytes=policySource.get(world.model);
-    return btoa(String.fromCharCode(...bytes));
-  },
-  install(policyB64,tableB64){
-    try{
-      if(typeof policyB64!=='string'||typeof tableB64!=='string'||
-         tableB64.length!==Math.ceil(4*4*4*4*5*5*ACTION_COUNT*4/3)*4||
-         policyB64!==btoa(String.fromCharCode(...policySource.get(world.model))))return false;
-      const raw=Uint8Array.from(atob(tableB64),c=>c.charCodeAt(0));
-      const count=4*4*4*4*5*5*ACTION_COUNT;
-      if(raw.byteLength!==count*4)return false;
-      const view=new DataView(raw.buffer),table=new Float32Array(count);
-      for(let i=0;i<count;i++){
-        const v=view.getFloat32(i*4);
-        if(!Number.isFinite(v))return false;
-        table[i]=v;
+  setText('traitSummary',['Оболочка','Сцепление','Защита'].map((name,i)=>{const t=m.traits[['membrane','adhesion','guard'][i]];return name+': '+labPct(t.mean)+' (σ '+labPct(t.sd)+')';}).join(' · '));
+}
+function paintExperiment(report){
+  const canvas=byId('labChart'),ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);
+  const max=Math.max(1,...report.arms.flatMap(a=>a.samples.map(s=>s.population)));
+  report.arms.forEach((a,i)=>{ctx.beginPath();ctx.lineWidth=2.5;ctx.strokeStyle=['#6df0c4','#ffbc79','#b994ff'][i];a.samples.forEach((m,j)=>{const x=8+(m.tick-report.startTick)*(canvas.width-16)/report.ticks,y=canvas.height-8-m.population*(canvas.height-16)/max;j?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();});
+  const results=byId('labResults');results.classList.toggle('three-col',report.arms.length===3);results.replaceChildren();
+  for(const arm of report.arms){
+    const card=document.createElement('article'),h=document.createElement('h3');h.textContent=arm.brainMode!==undefined?brainNames[arm.brainMode]:arm.morphoMode!==undefined?morphoNames[arm.morphoMode]:(arm.symbioMode!==undefined?symbioNames[arm.symbioMode]:(arm.mode===undefined?'Стресс '+labPct(arm.stress):adaptationNames[arm.mode]));card.append(h);
+    for(const [k,v] of [['Популяция',arm.final.population],['Пик',arm.peak],['Рождения',arm.final.births-arm.initial.births],['Смерти',arm.final.deaths-arm.initial.deaths],['Оболочка',labPct(arm.final.traits.membrane.mean)],['Сцепление',labPct(arm.final.traits.adhesion.mean)],['Конкурентная защита',labPct(arm.final.traits.guard.mean)],['Эфф. число линий',labNum(arm.final.effectiveRoots)],['Клеточные группы',arm.final.stages[2]]]){
+      const line=document.createElement('p');line.textContent=k+': '+v;card.append(line);
+    }
+    if(arm.final.collectiveBrain){
+      const cb=arm.final.collectiveBrain;
+      for(const [k,v] of [
+        ['Популяция-такты',number.format(arm.popTicks)],
+        ['Стресс-такты',number.format(arm.stressPopTicks)],
+        ['Обновлений (колоний)',cb.updates+' ('+cb.colonyUpdates+')'],
+        ['Терм. сигналов (кол.)',cb.terminal+' ('+cb.colonyTerminal+')'],
+        ['Насл. / Слияний мозга',cb.colonyInheritances+' / '+cb.colonyMergesFused],
+        ['Экономия энергии',cb.energySavedBySharing.toFixed(2)+' (расход '+cb.energyCost.toFixed(1)+')']
+      ]){const line=document.createElement('p');line.textContent=k+': '+v;card.append(line);}
+    }else if(arm.final.morphogenesis){
+      const mg=arm.final.morphogenesis;
+      for(const [k,v] of [
+        ['Активных колоний',mg.activeColonies+' ('+labPct(mg.colonyShare)+')'],
+        ['Макс. возраст / размер',mg.maxColonyAge+' т. / '+mg.maxColonySize+' кл.'],
+        ['Рожд. / Распад / Делен. / Слиян.',mg.births+' / '+mg.deaths+' / '+mg.splits+' / '+mg.merges],
+        ['Размножений колоний',mg.reproductions+' (≥20т: '+mg.coloniesAge20Plus+')'],
+        ['Чувств. к сигналам',mg.meanSensitivity===null?'—':labPct(mg.meanSensitivity)],
+        ['Роли (Ядро/Страж/Почка)',mg.roles[1]+' / '+mg.roles[2]+' / '+mg.roles[3]],
+        ['Обмены энергией',mg.energyTransfers+' ('+mg.energyShared.toFixed(1)+')'],
+        ['Затраты связей',mg.totalBondCost.toFixed(2)]
+      ]){const line=document.createElement('p');line.textContent=k+': '+v;card.append(line);}
+    }else if(arm.final.symbiogenesis){
+      const sy=arm.final.symbiogenesis;
+      for(const [k,v] of [
+        ['Колоний / доля в колониях',sy.colonyCount+' ('+labPct(sy.colonyShare)+')'],
+        ['Макс. колония',sy.maxColonySize+' кл.'],
+        ['Роли (Д/З/К)',sy.roles[1]+' / '+sy.roles[2]+' / '+sy.roles[3]],
+        ['Обмены энергией',sy.energyTransfers+' ('+sy.energyShared.toFixed(1)+')'],
+        ['Стычки / победы колоний',sy.colonySkirmishes+' / '+sy.colonyKills]
+      ]){const line=document.createElement('p');line.textContent=k+': '+v;card.append(line);}
+    }else if(arm.final.adaptation){
+      const a=arm.final.adaptation;
+      for(const [k,v] of [['Память',labPct(a.meanMemory)],['Передач памяти',a.transmitted],['Предотвращено затрат',a.avoided.toFixed(2)],['Затраты адаптации',a.cost.toFixed(2)]]){
+        const line=document.createElement('p');line.textContent=k+': '+v;card.append(line);
       }
-      // Independent spot checks protect the binary layout and observation ordering.
-      for(const key of [0,1,4,5,24,25,99,100,399,400,1599,1600,6399]){
-        let k=key;
-        const rivals=k%5;k=Math.floor(k/5);
-        const kin=k%5;k=Math.floor(k/5);
-        const light=k%4;k=Math.floor(k/4);
-        const energy=k%4;k=Math.floor(k/4);
-        const hazard=k%4;k=Math.floor(k/4);
-        const food=k%4;
-        const expected=world.model.forward([food/3,hazard/3,kin/4,rivals/4,energy/3,light/3]).logits;
-        for(let a=0;a<ACTION_COUNT;a++)
-          if(Math.abs(expected[a]-table[key*ACTION_COUNT+a])>2e-6)return false;
-      }
-      setRunning(false);stroke=null;
-      nativePolicyTables.set(world.model,table);
-      world.nativeDecisions=0;
-      redraw();
-      return true;
-    }catch{return false;}
+    }
+    results.append(card);
   }
-});
-const nativeStatus=document.createElement('div');
-nativeStatus.id='nativePolicyStatus';
-nativeStatus.setAttribute('role','status');
-byId('modelStatus').insertAdjacentElement('afterend',nativeStatus);
+}
+function cancelExperiment(message){
+  if(!labJob)return;labRevision++;labJob=null;byId('labRun').disabled=false;byId('labCancel').disabled=true;setText('labStatus',message);byId('labExport').disabled=true;
+}
+const adaptationNames={off:'Без памяти',individual:'Личная память',inherited:'Наследуемая память'};
+const symbioNames={off:'Одиночные клетки',colonial:'Протоколонии',specialized:'Полный симбиогенез'};
+const morphoNames={off:'Без морфогенеза',bonded:'Устойчивые колонии',morphogenesis:'Полный морфогенез'};
+const brainNames={individual:'Инд. обучение',collective_sham:'Колл. sham',collective_roles:'Колл. мозг + роли'};
+function updateLabKind(){
+  const kind=byId('labKind').value,legend=byId('labLegend');legend.replaceChildren();
+  if(kind==='brain'){
+    setText('labBadge','КОЛЛЕКТ. МОЗГ v7');
+    setText('labDescription','Три копии с морфогенезом: индивидуальное обучение (0.002/кл.), колониальный sham (цена/размер без обучения) и коллективный ролевой мозг (наследование при split, слияние при merge, терминальные сигналы). 400 тактов.');
+    Object.values(brainNames).forEach((label,i)=>{const span=document.createElement('span');span.style.color=['#6df0c4','#ffbc79','#b994ff'][i];span.textContent='● '+label;legend.append(span);});
+  }else if(kind==='morphogenesis'){
+    setText('labBadge','МОРФОГЕНЕЗ v6');
+    setText('labDescription','Три копии одного мира, RNG и режима памяти: без морфогенеза, устойчивые колонии (постоянные ID и связи) и полный морфогенез (диффузия сигналов, чувствительность, Ядро/Страж/Почка). 400 тактов на копию.');
+    Object.values(morphoNames).forEach((label,i)=>{const span=document.createElement('span');span.style.color=['#6df0c4','#ffbc79','#b994ff'][i];span.textContent='● '+label;legend.append(span);});
+  }else if(kind==='symbiogenesis'){
+    setText('labBadge','СИМБИОГЕНЕЗ');
+    setText('labDescription','Три копии одного мира, RNG и режима памяти: без симбиогенеза, протоколонии (обмен энергией) и полный симбиогенез (роли Добытчик/Защитник/Координатор и конкуренция колоний). Стресс с ползунка. 400 тактов на копию.');
+    Object.values(symbioNames).forEach((label,i)=>{const span=document.createElement('span');span.style.color=['#6df0c4','#ffbc79','#b994ff'][i];span.textContent='● '+label;legend.append(span);});
+  }else if(kind==='memory'){
+    setText('labBadge','ПАМЯТЬ');
+    setText('labDescription','Три копии одной среды и RNG; память на старте обнулена. Стресс берётся из текущего ползунка. 400 тактов на копию.');
+    Object.values(adaptationNames).forEach((label,i)=>{const span=document.createElement('span');span.style.color=['#6df0c4','#ffbc79','#b994ff'][i];span.textContent='● '+label;legend.append(span);});
+  }else{
+    setText('labBadge','ПАРНЫЙ ОПЫТ');
+    setText('labDescription','Две копии текущего мира. Стресс 15% и 75%, одинаковые режимы памяти и симбиогенеза. 400 тактов на копию.');
+    ['Стресс 15%','Стресс 75%'].forEach((label,i)=>{const span=document.createElement('span');span.style.color=['#6df0c4','#ffbc79'][i];span.textContent='● '+label;legend.append(span);});
+  }
+}
+byId('symbiogenesisMode').onchange=()=>{setRunning(false);cancelExperiment('Режим симбиогенеза изменён.');resetSymbiogenesis(world,byId('symbiogenesisMode').value);updateLabMetrics();redraw();};
+byId('morphogenesisMode').onchange=()=>{setRunning(false);cancelExperiment('Режим морфогенеза изменён.');resetMorphogenesis(world,byId('morphogenesisMode').value);updateLabMetrics();redraw();};
+byId('brainMode').onchange=()=>{setRunning(false);cancelExperiment('Режим коллективного мозга изменён.');resetCollectiveBrain(world,byId('brainMode').value);updateLabMetrics();redraw();};
+byId('labKind').onchange=()=>{cancelExperiment('Тип опыта изменён.');labReport=null;byId('labExport').disabled=true;byId('labResults').replaceChildren();const c=byId('labChart');c.getContext('2d').clearRect(0,0,c.width,c.height);updateLabKind();};
+byId('adaptationMode').onchange=()=>{setRunning(false);cancelExperiment('Режим памяти изменён.');resetAdaptation(world,byId('adaptationMode').value);updateLabMetrics();redraw();};
+byId('labCancel').onclick=()=>cancelExperiment('Опыт остановлен пользователем.');
+byId('labRun').onclick=()=>{
+  if(labJob)return;
+  setRunning(false);labReport=null;byId('labExport').disabled=true;
+  const startSeed=seed,state=world.exportState(),food=Number(byId('food').value)/100,mutation=Number(byId('mutation').value)/100;
+  const id=++labRevision;const kind=byId('labKind').value;labJob=kind==='brain'?makeCollectiveBrainExperiment(state,food,mutation,Number(byId('stress').value)/100):kind==='morphogenesis'?makeMorphogenesisExperiment(state,food,mutation,Number(byId('stress').value)/100):kind==='symbiogenesis'?makeSymbiogenesisExperiment(state,food,mutation,Number(byId('stress').value)/100):kind==='memory'?makeAdaptationExperiment(state,food,mutation,Number(byId('stress').value)/100):makePairedExperiment(state,food,mutation);byId('labRun').disabled=true;byId('labCancel').disabled=false;byId('labProgress').value=0;
+  function advance(){
+    if(!labJob||id!==labRevision)return;
+    try{
+      const done=labJob.advance(5);const elapsed=labJob.elapsed;
+      byId('labProgress').value=elapsed;setText('labStatus','Опыт: '+elapsed+' / '+labJob.ticks+' тактов на среду.');
+      if(done||elapsed%20===0){const report=labJob.report();paintExperiment(report);if(done){labReport={...report,seed:startSeed,initialState:state};labJob=null;byId('labRun').disabled=false;byId('labCancel').disabled=true;byId('labExport').disabled=false;setText('labStatus','Опыт завершён. Основной мир не изменён экспериментом.');return;}}
+      setTimeout(advance,0);
+    }catch(error){cancelExperiment('Ошибка опыта: '+String(error));}
+  }
+  setTimeout(advance,0);
+};
+byId('labExport').onclick=()=>{
+  if(!labReport)return;const url=URL.createObjectURL(new Blob([JSON.stringify(labReport)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=labReport.format==='LPBIOLAB_BRAIN1'?'biolab-collective-brain-experiment.json':labReport.format==='LPBIOLAB_MORPHO1'?'biolab-morphogenesis-experiment.json':labReport.format==='LPBIOLAB_SYMBIO1'?'biolab-symbiogenesis-experiment.json':(labReport.format==='LPBIOLAB_ADAPTATION1'?'biolab-adaptation-experiment.json':'biolab-paired-experiment.json');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+updateLabKind();
 resetWorld(seed);
 setTool(tool);
 setRunning(false);
@@ -1675,6 +3174,82 @@ function animate(now){
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
+
+
+// === LocalPilot native bridges, corrected contract ===
+function resetDiagnostic(){
+  diagnosticState.enabled=false;diagnosticState.world=null;diagnosticState.policy=null;
+  diagnosticState.ring=[];diagnosticState.dropped=0;diagnosticState.unobservedDeaths=0;
+}
+function activeDiagnostic(w){return diagnosticState.enabled&&diagnosticState.world===w&&diagnosticState.policy===w.model;}
+World.prototype._getNativeLogitSlice=function(key){
+  const table=nativePolicyTables.get(this.model);
+  return table?table.subarray(key*6,key*6+6):null;
+};
+// Avoid cross-world and cross-policy mixing. Only real decisions in the selected live world.
+World.prototype._beginBioTick=function(){
+  this._bioPending=activeDiagnostic(this)?new Map():null;
+};
+World.prototype._endBioTick=function(){
+  if(!this._bioPending)return;
+  const alive=new Map(this.cells.filter(Boolean).map(a=>[a.lineage.id,a]));
+  for(const [id,rec] of this._bioPending){
+    const cell=alive.get(id),terminal=!cell;
+    rec.terminal=terminal;
+    rec.reward=terminal?-.25:Math.max(-1,Math.min(1,cell.energy-rec.before+.005));
+    delete rec.before;
+    if(diagnosticState.ring.length<4096)diagnosticState.ring.push(rec);
+    else diagnosticState.dropped++;
+  }
+  this._bioPending=null;
+};
+window.localpilotBioLabNativePolicy=Object.freeze({
+  exportPolicy(){setRunning(false);cancelExperiment('Нативная политика');stroke=null;
+    return btoa(String.fromCharCode(...policySource.get(world.model)));},
+  install(policyB64,tableB64){
+    try{
+      if(typeof policyB64!=='string'||typeof tableB64!=='string'||
+         policyB64!==btoa(String.fromCharCode(...policySource.get(world.model)))||
+         tableB64.length!==Math.ceil(6400*6*4/3)*4)return false;
+      const raw=Uint8Array.from(atob(tableB64),c=>c.charCodeAt(0));
+      if(raw.length!==153600)return false;
+      const dv=new DataView(raw.buffer),table=new Float32Array(38400);
+      for(let i=0;i<table.length;i++){let v=dv.getFloat32(i*4);if(!Number.isFinite(v))return false;table[i]=v;}
+      for(const key of [0,1,4,5,24,25,99,100,399,400,1599,1600,6399]){
+        let k=key;const rivals=k%5;k=Math.floor(k/5);const kin=k%5;k=Math.floor(k/5);
+        const light=k%4;k=Math.floor(k/4);const energy=k%4;k=Math.floor(k/4);const hazard=k%4;k=Math.floor(k/4);
+        const ref=world.model.forward([k%4/3,hazard/3,kin/4,rivals/4,energy/3,light/3]).logits;
+        for(let a=0;a<6;a++)if(Math.abs(ref[a]-table[key*6+a])>2e-6)return false;
+      }
+      setRunning(false);cancelExperiment('Нативная политика');stroke=null;
+      nativePolicyTables.set(world.model,table);world.nativeDecisions=0;redraw();
+      return true;
+    }catch{return false;}
+  }
+});
+window.localpilotBioLabTransitions=Object.freeze({
+  setEnabled(flag){
+    if(flag){resetDiagnostic();diagnosticState.enabled=true;diagnosticState.world=world;diagnosticState.policy=world.model;diagnosticState.session++;}
+    else diagnosticState.enabled=false;
+    return {ok:true,enabled:diagnosticState.enabled,domain:'BIOLAB_MICROCOSM_V7',schema:'LPBT2_DIAGNOSTIC'};
+  },
+  drainBatch(maxItems){
+    const n=Math.min(512,Math.max(0,Number.isInteger(maxItems)?maxItems:512));
+    return {domain:'BIOLAB_MICROCOSM_V7',schema:'LPBT2_DIAGNOSTIC',ppoEligible:false,
+      session:diagnosticState.session,policy:diagnosticState.policy?btoa(String.fromCharCode(...policySource.get(diagnosticState.policy))):null,
+      records:diagnosticState.ring.splice(0,n),droppedOverflow:diagnosticState.dropped,unobservedDeaths:diagnosticState.unobservedDeaths};
+  },
+  stats(){return {domain:'BIOLAB_MICROCOSM_V7',schema:'LPBT2_DIAGNOSTIC',ppoEligible:false,
+    enabled:activeDiagnostic(world),buffered:diagnosticState.ring.length,droppedOverflow:diagnosticState.dropped,unobservedDeaths:diagnosticState.unobservedDeaths};},
+  clear(){resetDiagnostic();return true;}
+});
+window.localpilotBioLabTrain=Object.freeze({
+ begin(){try{setRunning(false);cancelExperiment('PPO');stroke=null;fileRequest++;
+   trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])));return true;
+ }catch{trainingRollout=null;return false;}},
+ advance(){try{if(!trainingRollout)return {error:'no rollout'};const r=trainingRollout.advance();if(r.index===9)trainingRollout=null;return r;}catch{trainingRollout=null;return {error:'rollout rejected'};}}
+});
+window.localpilotBioLabStatus=()=>({tick:world.time,population:world.cells.filter(Boolean).length,nativePolicyConnected:nativePolicyTables.has(world.model),nativeDecisions:world.nativeDecisions||0});
 </script>
 </body>
 </html>
