@@ -72,7 +72,7 @@ public final class HarnessDashboardActivity extends Activity {
    rail.setOrientation(LinearLayout.HORIZONTAL);
    for(int i=start;i<Math.min(start+4,TABS.length);i++){
     String name=TABS[i];
-    Button button=button(name,()->{tab=name;render();});
+    Button button=button(name,()->selectTab(name));
     button.setMinWidth(0);button.setMinimumWidth(0);
     button.setMinHeight(0);button.setMinimumHeight(0);
     button.setPadding(dp(2),0,dp(2),0);
@@ -139,6 +139,13 @@ public final class HarnessDashboardActivity extends Activity {
  }
  private void row(LinearLayout group,String description){group.addView(label(description,13,TEXT,false));}
  private void info(String text){notice.setText(text);}
+ private void selectTab(String name){
+  tab=name;render();
+  if(!"Микрокосм".equals(name)){
+   dashboardScroll.scrollTo(0,0);
+   dashboardScroll.post(()->{if(!destroyed&&name.equals(tab))dashboardScroll.scrollTo(0,0);});
+  }
+ }
  private void render(){
   if(destroyed||content==null)return;
   if("Микрокосм".equals(tab)){
@@ -223,7 +230,7 @@ public final class HarnessDashboardActivity extends Activity {
    row(experience,ConsoleExperienceMemory.summary(getFilesDir().toPath()));
    row(experience,ConsoleExperienceMemory.goalSummary(getFilesDir().toPath()));
   }catch(IOException invalid){row(experience,"STOP: целостность опыта или игровой награды не пройдена.");}
-  experience.addView(button("Открыть эпизоды",()->{tab="Эпизоды";render();}));
+  experience.addView(button("Открыть эпизоды",()->selectTab("Эпизоды")));
   // Installed Android games use the existing GamePicker → PilotService → capture /
   // ActionGate → verified-response pipeline, never another model or gesture owner.
   LinearLayout installed=card("Игры на телефоне · тот же LocalPilot",
@@ -241,7 +248,7 @@ public final class HarnessDashboardActivity extends Activity {
    }
    startActivity(new Intent(this,GamePickerActivity.class));
   }));
-  installed.addView(button("Открыть окружения Harness",()->{tab="Окружения";render();}));
+  installed.addView(button("Открыть окружения Harness",()->selectTab("Окружения")));
   installed.addView(button("Показать существующую панель Android",()->{
    PilotService pilot=PilotService.instance;
    if(pilot==null){info("STOP: сначала включите Accessibility-службу LocalPilot");return;}
@@ -249,6 +256,7 @@ public final class HarnessDashboardActivity extends Activity {
    info("Панель Android открыта · выберите механику и окно игры");
   }));
   LinearLayout launch=card("Играть и продолжать","Автоигра Student — встроенная NES-ROM. Свои ROM доступны для ручной игры.");
+  launch.addView(button("Открыть ModelLab",this::openModelLab));
   launch.addView(button("▶ Автоигра Student · 256 ходов с сохранением",
     ()->startTrustedNesWorkflow(HarnessDemoWorkflow.STUDENT_AUTOPLAY)));
   launch.addView(button("▶ Продолжить сохранённую автоигру",
@@ -263,7 +271,6 @@ public final class HarnessDashboardActivity extends Activity {
    row(launch,saved==null?"Сохранённой игры пока нет":
      "Сохранено: NES кадр "+saved.frame()+" · проверенных действий "+saved.verifiedActions()+" · продолжение после перезапуска доступно");
   }catch(IOException invalid){row(launch,"STOP: сохранение повреждено; файл сохранён для диагностики");}
-  launch.addView(button("Открыть ModelLab",this::openModelLab));
   content.removeView(launch);content.addView(launch,0);
  }
  private ModelLabStore.Entry boundModel(){
@@ -305,7 +312,7 @@ public final class HarnessDashboardActivity extends Activity {
    }));
   }
   row(intro,HomebrewStudentStore.status(this));
-  intro.addView(button("Открыть обучение CPU student",()->{tab="Обучение";render();}));
+  intro.addView(button("Открыть обучение CPU student",()->selectTab("Обучение")));
   intro.addView(button("Отвязать выбранную модель",()->{
    try{HarnessModelBinding.clear(this);render();}
    catch(RuntimeException failure){info("STOP: не удалось отозвать назначение");}
@@ -359,8 +366,8 @@ public final class HarnessDashboardActivity extends Activity {
   LinearLayout safety=card("Управление и доказательства",
     "STOP не подменяет проверку результата. Нет ACK→награда, нет имитации инференса.");
   safety.addView(button("STOP · оба игровых окружения",this::stopWorkspace));
-  safety.addView(button("Эпизоды и подтверждённый опыт",()->{tab="Эпизоды";render();}));
-  safety.addView(button("Обучение и веса Student",()->{tab="Обучение";render();}));
+  safety.addView(button("Эпизоды и подтверждённый опыт",()->selectTab("Эпизоды")));
+  safety.addView(button("Обучение и веса Student",()->selectTab("Обучение")));
  }
  private void consoles(){
   LinearLayout nes=card("NES / Денди · JSNES",
