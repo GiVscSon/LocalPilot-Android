@@ -11,15 +11,19 @@ HTML=ROOT/"app/src/main/assets/biolab/microcosm.html"
 JS=r"""
 const fs=require('fs'),assert=require('node:assert/strict');
 const core=fs.readFileSync(process.argv[2],'utf8').split('<script type="module">')[1].split('const byId=id=>document.getElementById(id);')[0];
-const api=new Function(core+'\nreturn {World,seededRandom,getDefaultPolicy,policySource,BioLabTrainingRollout};')();
+const api=new Function(core+'\nreturn {World,seededRandom,getDefaultPolicy,policySource,nativePolicyTables,BioLabTrainingRollout};')();
 const policy=api.getDefaultPolicy(),w=new api.World(api.seededRandom('native-ppo-smoke-601'),policy);
 fs.writeFileSync(process.argv[3],api.policySource.get(policy));
+if(process.argv[4]==='extract')process.exit(0);
 const saved=JSON.stringify(w.exportState());
 assert.throws(()=>new api.BioLabTrainingRollout(w,{food:.52,stress:.26,mutation:.55}));
-const rollout=new api.BioLabTrainingRollout(w,{food:.52,stress:.26,mutation:.55},false);
+const bytes=fs.readFileSync(process.argv[5]);assert.equal(bytes.length,153600);
+api.nativePolicyTables.set(policy,Float32Array.from({length:38400},(_,i)=>bytes.readFloatBE(i*4)));
+const rollout=new api.BioLabTrainingRollout(w,{food:.52,stress:.26,mutation:.55});
 let output;
 for(let i=1;i<=9;i++){output=rollout.advance();assert.equal(output.index,i);}
 assert.equal(JSON.stringify(w.exportState()),saved,'live world changed');
+assert.ok(output.nativeDecisions>0,'actual native decisions');
 const result=output.trajectories;
 assert.ok(result.length>0&&result.every(tr=>tr.terminal||tr.bootstrap));
 fs.writeFileSync(process.argv[4],JSON.stringify(result));
@@ -40,6 +44,7 @@ public class BioLabPpoSmoke {
  }
  public static void main(String[] args)throws Exception{
   StudentPolicyNet model=StudentPolicyNet.load(Path.of(args[0]));
+  if(args.length==2){Files.write(Path.of(args[1]),BioLabNativePolicy.compute(model,()->false));return;}
   String before=model.sha256();
   List<BioLabPpoReplay.Trajectory> ts=new ArrayList<>();
   int n=0;
@@ -80,6 +85,8 @@ public class BioLabPpoSmoke {
   for(float a:gae.rawAdvantages())if(Math.abs(a-(-1-fp.value()))>1e-6)throw new AssertionError("cross-cell GAE");
   Path output=Path.of(args[2]);
   try{BioLabPpoTrainer.updateBioLabCandidate(model,batch,output.resolveSibling("wrong-name.bin"),cfg);throw new AssertionError("unsafe path");}catch(IOException expected){}
+  try{BioLabPpoTrainer.updateBioLabCandidate(model,batch,output,cfg,()->true);throw new AssertionError("STOP");}catch(IllegalStateException expected){}
+  if(Files.exists(output))throw new AssertionError("cancelled candidate saved");
   var report=BioLabPpoTrainer.updateBioLabCandidate(model,batch,output,cfg);
   if(report.changedParameters()<=0||report.adamUpdates()<=0||!before.equals(model.sha256())||
      report.shaBefore().equals(report.shaAfter())||report.lastApproxKl()>cfg.targetKl()||
@@ -98,7 +105,11 @@ class BioLabPpoSmoke(unittest.TestCase):
             (d/"rollout.cjs").write_text(JS,encoding="utf8")
             (d/"BioLabPpoSmoke.java").write_text(JAVA,encoding="utf8")
             weights=d/"starter.lps2"; raw=d/"rollout.json"; binary=d/"rollout.bin"
-            subprocess.run(["node",str(d/"rollout.cjs"),str(HTML),str(weights),str(raw)],check=True,timeout=60)
+            table=d/"native-table.bin"
+            subprocess.run(["node",str(d/"rollout.cjs"),str(HTML),str(weights),"extract"],check=True,timeout=60)
+            subprocess.run(["javac","--release","17","-sourcepath",str(SHARED),"-d",str(d),str(d/"BioLabPpoSmoke.java")],check=True,timeout=60)
+            subprocess.run(["java","-cp",str(d),"BioLabPpoSmoke",str(weights),str(table)],check=True,timeout=60)
+            subprocess.run(["node",str(d/"rollout.cjs"),str(HTML),str(weights),str(raw),str(table)],check=True,timeout=60)
             data=json.loads(raw.read_text())
             with binary.open("wb") as out:
                 def pack(fmt,*args):out.write(struct.pack(">"+fmt,*args))
@@ -111,7 +122,6 @@ class BioLabPpoSmoke(unittest.TestCase):
                         pack("idff",s["action"],s["logp"],s["value"],s["reward"])
                     if not tr["terminal"]:
                         b=tr["bootstrap"];vec(b["obs"]);pack("i",b["mask"]);vec(b["offset"])
-            subprocess.run(["javac","--release","17","-sourcepath",str(SHARED),"-d",str(d),str(d/"BioLabPpoSmoke.java")],check=True,timeout=60)
             candidate=d/"biolab/models/candidates/biolab-smoke.lps2"
             subprocess.run(["java","-cp",str(d),"BioLabPpoSmoke",str(weights),str(binary),str(candidate)],check=True,timeout=120)
             self.assertEqual(candidate.stat().st_size,35120)
