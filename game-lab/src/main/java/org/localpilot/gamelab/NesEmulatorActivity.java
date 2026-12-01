@@ -1928,6 +1928,9 @@ public final class NesEmulatorActivity extends Activity {
   if(compactWorkflowBusy()){showState("Сначала останови сеанс или заверши операцию");return;}
   android.widget.EditText checksum=new android.widget.EditText(this);
   checksum.setHint("Ожидаемый SHA-256 (необязательно)");checksum.setSingleLine(true);
+  // Hex digests are identifiers, not words: disable keyboard suggestions/correction.
+  checksum.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  checksum.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(projector?"Импорт mmproj":"Импорт GGUF")
    .setMessage("Без ожидаемого SHA-256 будет вычислен хеш файла; источник не считается доверенным. Инференс не запускается.")
    .setView(checksum).setPositiveButton("Выбрать файл",null).setNegativeButton("Отмена",null).create();

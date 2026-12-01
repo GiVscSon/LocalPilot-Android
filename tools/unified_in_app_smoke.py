@@ -182,11 +182,77 @@ def write_failure_diagnostics(output: Path, error: Exception) -> None:
         pass
 
 
-def scroll_up() -> None:
-    width, height = screen_size()
-    x = width // 2
-    adb("shell", "input", "swipe", str(x), str(int(height * .78)),
-        str(x), str(int(height * .26)), "280")
+def scroll_up(xml_text: str) -> bool:
+    """Scroll only within a currently visible app scroll container, not tabs/bars."""
+    candidates = []
+    for node in ET.fromstring(xml_text).iter("node"):
+        if node.get("package") != PACKAGE or node.get("scrollable") != "true" or node.get("enabled") == "false":
+            continue
+        box = BOUNDS.fullmatch(node.get("bounds", ""))
+        if box is None:
+            continue
+        x1, y1, x2, y2 = map(int, box.groups())
+        if x2 - x1 >= 32 and y2 - y1 >= 120:
+            candidates.append(((x2-x1)*(y2-y1), x1,y1,x2,y2))
+    if not candidates:
+        return False
+    _, x1,y1,x2,y2 = max(candidates)
+    x = (x1+x2)//2
+    adb("shell", "input", "swipe", str(x), str(y1+int((y2-y1)*.82)),
+        str(x), str(y1+int((y2-y1)*.18)), "280")
+    return True
+
+
+def checksum_input(xml_text: str, title: str) -> tuple[str, tuple[int, int]]:
+    """Read only the unique visible checksum field of the expected app dialog."""
+    nodes = [n for n in ET.fromstring(xml_text).iter("node") if n.get("package") == PACKAGE]
+    if not any(n.get("text") == title for n in nodes):
+        raise RuntimeError("Expected checksum dialog no longer visible: " + title)
+    fields = []
+    for node in nodes:
+        if node.get("class") != "android.widget.EditText" or node.get("enabled") == "false":
+            continue
+        box = BOUNDS.fullmatch(node.get("bounds", ""))
+        if box is None:
+            continue
+        x1,y1,x2,y2 = map(int,box.groups())
+        if x1 < x2 and y1 < y2:
+            value = node.get("text", "")
+            if value == "Ожидаемый SHA-256 (необязательно)":
+                value = ""  # Android may expose the hint as text for an empty field.
+            fields.append((value, ((x1+x2)//2,(y1+y2)//2)))
+    if len(fields) != 1:
+        raise RuntimeError("Expected one visible checksum field")
+    return fields[0]
+
+
+def enter_verified_sha256(sha: str, title: str) -> None:
+    """Type through the actual UI, verify each chunk from fresh XML.
+
+    ADB can drop trailing key events under load. Continue only from a verified
+    prefix; never accept a wrong digest, inject a URI or bypass app validation.
+    """
+    if re.fullmatch(r"[0-9a-f]{64}", sha) is None:
+        raise ValueError("Invalid pinned SHA-256")
+    current, point = checksum_input(dump_ui(), title)
+    if current != "":
+        raise RuntimeError("Checksum dialog did not start empty")
+    adb("shell", "input", "tap", str(point[0]), str(point[1]))
+    stalled = 0
+    for _ in range(20):
+        if current == sha:
+            return
+        chunk = sha[len(current):len(current)+8]
+        adb("shell", "input", "text", chunk)
+        observed, _ = checksum_input(dump_ui(), title)
+        if not sha.startswith(observed) or len(observed) < len(current) or len(observed) > len(current)+len(chunk):
+            raise RuntimeError("Checksum UI input mismatch; refusing SAF launch")
+        stalled = stalled+1 if observed == current else 0
+        current = observed
+        if stalled >= 2:
+            raise RuntimeError("Checksum UI input made no progress")
+    if current != sha:
+        raise RuntimeError("Checksum UI input incomplete; refusing SAF launch")
 
 
 def expand_compact_details(xml_text=None) -> bool:
@@ -218,7 +284,8 @@ def tap_text(label: str, swipes: int = 6) -> None:
         if index < swipes:
             if expand_compact_details(xml):
                 continue
-            scroll_up()
+            if not scroll_up(xml):
+                break
             time.sleep(.35)
     raise RuntimeError("Required in-app button not visible: " + label)
 
