@@ -1,0 +1,31 @@
+name: BioLab · matched reward experiment
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/run_biolab_reward_ablation.py'
+      - 'tests/fixtures/biolab_reward_v4/**'
+      - '.github/workflows/biolab-reward-ablation.yml'
+permissions:
+  contents: read
+jobs:
+  matched-ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Train matched candidates and measure independent worlds
+        run: python3 tests/run_biolab_reward_ablation.py --output reward-evidence/matched-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BioLab-Matched-Reward-${{ github.sha }}
+          path: reward-evidence/
+          if-no-files-found: warn
