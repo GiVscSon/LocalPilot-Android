@@ -1,0 +1,27 @@
+name: Research Coordinator · actual experiment
+on:
+  pull_request:
+  push:
+    branches:
+      - 'feat/research-coordinator-20261201'
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Research phase ownership and STOP
+        run: |
+          javac -d /tmp/research shared/src/main/java/org/localpilot/shared/ResearchCoordinator.java tests/ResearchCoordinatorVerify.java
+          java -cp /tmp/research ResearchCoordinatorVerify
+      - name: Execute production paired-world evaluator (identical policy control)
+        run: node tests/research_ecology_verify.cjs
