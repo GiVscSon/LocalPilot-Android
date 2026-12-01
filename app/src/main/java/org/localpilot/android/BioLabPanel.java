@@ -25,6 +25,7 @@ import org.localpilot.shared.PpoGaeTrainer;
 import org.localpilot.shared.ResearchCoordinator;
 import org.localpilot.shared.BioLabResearchMemory;
 import org.localpilot.shared.BioLabLpbt2Store;
+import org.localpilot.shared.BioLabFrozenPpo;
 import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
@@ -216,9 +217,9 @@ final class BioLabPanel extends LinearLayout {
  }
  private void beginTraining(long ticket){
   web.setVisibility(INVISIBLE);
-  web.evaluateJavascript("window.localpilotBioLabTrain.begin()",result->{
+  web.evaluateJavascript("window.localpilotBioLabTrain.begin("+(researchRun!=null)+")",result->{
    if(closed||ticket!=revision)return;
-   if(!"true".equals(result)){finishWorld("PPO требует подключённый CPU StudentPolicyNet и фиксированную политику. Отключите коллективный мозг (обучаемые адаптеры). Мир не изменён.");return;}
+   if(!"true".equals(result)){finishWorld("PPO требует CPU StudentPolicyNet. Для исследования допустимы выключенный мозг или collective_roles; ручное PPO требует выключенного мозга. Мир не изменён.");return;}
    collectTrainingTick(ticket,1);
   });
  }
@@ -266,12 +267,25 @@ final class BioLabPanel extends LinearLayout {
    if(rows.length()<1||rows.length()>32)throw new IOException("trajectory count");
    List<BioLabPpoReplay.Trajectory> trajectories=new ArrayList<>();
    List<BioLabLpbt2Store.Record> memoryRows=new ArrayList<>();
+   final boolean frozen=result.getBoolean("frozen");
+   if(result.getInt("adapterMode")!=(frozen?3:0)||frozen&&!researchMemory)throw new IOException("frozen mode admission");
+   java.util.Map<String,float[]> frozenWeights=new java.util.HashMap<>();
+   List<BioLabFrozenPpo.Track> frozenTracks=new ArrayList<>();
+   if(frozen){
+    JSONArray snapshot=result.getJSONArray("snapshot");
+    if(snapshot.length()<1||snapshot.length()>288)throw new IOException("snapshot size");
+    for(int i=0;i<snapshot.length();i++){
+     JSONArray entry=snapshot.getJSONArray(i);
+     if(entry.length()!=2||frozenWeights.put(entry.getString(0),vector(entry.getJSONArray(1),24))!=null)throw new IOException("snapshot entry");
+    }
+   }
    for(int i=0;i<rows.length();i++){
     JSONObject tr=rows.getJSONObject(i);
     JSONArray steps=tr.getJSONArray("steps");
     if(steps.length()<1||steps.length()>8)throw new IOException("step count");
     List<BioLabPpoReplay.Step> path=new ArrayList<>();
     boolean terminal=tr.getBoolean("terminal");
+    List<BioLabLpbt2Store.Record> frozenRows=new ArrayList<>();
     for(int j=0;j<steps.length();j++){
      JSONObject row=steps.getJSONObject(j);
      BioLabPpoReplay.Step step=new BioLabPpoReplay.Step(row.getLong("tick"),vector(row.getJSONArray("obs"),64),
@@ -281,6 +295,13 @@ final class BioLabPanel extends LinearLayout {
      if(researchMemory){
       if(ticket!=revision)throw new IOException("STOP");
       float[] probs=vector(row.getJSONArray("probs"),6);
+      if(frozen){
+       frozenRows.add(new BioLabLpbt2Store.Record(Math.toIntExact(step.tick()),Math.toIntExact(tr.getLong("id")),
+        row.getInt("colonyId"),row.getInt("roleId"),step.legalMask(),step.action(),terminal&&j==steps.length()-1,
+        true,true,3,java.util.Arrays.copyOf(step.observation(),6),step.offsets(),vector(row.getJSONArray("adapterDelta"),6),probs,
+        (float)step.oldLogProb(),step.value(),step.reward()));
+       continue;
+      }
       float[] expected=BioLabPpoReplay.forward(net,step.observation(),step.legalMask(),step.offsets()).probs();
       for(int a=0;a<6;a++)if(Math.abs(probs[a]-expected[a])>2e-6)throw new IOException("behavior vector mismatch");
       memoryRows.add(new BioLabLpbt2Store.Record(Math.toIntExact(step.tick()),Math.toIntExact(tr.getLong("id")),
@@ -290,18 +311,24 @@ final class BioLabPanel extends LinearLayout {
      }
     }
     JSONObject boot=terminal?null:tr.getJSONObject("bootstrap");
+    if(frozen){
+     BioLabFrozenPpo.Tail tail=boot==null?null:new BioLabFrozenPpo.Tail(java.util.Arrays.copyOf(vector(boot.getJSONArray("obs"),64),6),
+      boot.getInt("mask"),vector(boot.getJSONArray("offset"),6),vector(boot.getJSONArray("adapterDelta"),6),boot.getInt("colonyId"),boot.getInt("roleId"));
+     frozenTracks.add(new BioLabFrozenPpo.Track(Math.toIntExact(tr.getLong("id")),frozenRows,tail));
+    }
     trajectories.add(new BioLabPpoReplay.Trajectory(tr.getLong("id"),path,terminal,
       boot==null?null:vector(boot.getJSONArray("obs"),64),boot==null?0:boot.getInt("mask"),
       boot==null?null:vector(boot.getJSONArray("offset"),6)));
    }
    BioLabPpoReplay.Batch batch=new BioLabPpoReplay.Batch(BioLabPpoReplay.CONTRACT,net.sha256(),trajectories);
+   final BioLabFrozenPpo.Verified verified=frozen?BioLabFrozenPpo.verify(net,frozenWeights,frozenTracks,PpoGaeTrainer.DEFAULT,()->ticket!=revision):null;
    final BioLabResearchMemory.Receipt receipt;
    if(researchMemory){
     // Full fixed-offset contract, including critic, lineage and bootstrap,
     // must pass before recording anything. The journal is diagnostic only.
-    BioLabPpoReplay.computeTargets(net,batch,PpoGaeTrainer.DEFAULT);
+    if(!frozen)BioLabPpoReplay.computeTargets(net,batch,PpoGaeTrainer.DEFAULT);
     if(ticket!=revision)return;
-    try{receipt=BioLabResearchMemory.append(host.getFilesDir(),policy,memoryRows,()->ticket!=revision);}
+    try{receipt=frozen?BioLabResearchMemory.appendFrozen(host.getFilesDir(),policy,verified,()->ticket!=revision):BioLabResearchMemory.append(host.getFilesDir(),policy,memoryRows,()->ticket!=revision);}
     catch(Exception storageFailure){
      host.runOnUiThread(()->{if(!closed&&ticket==revision)finishWorld("LPBT2: запись опыта не подтверждена; исследование остановлено, активные веса сохранены.");});
      return;
@@ -309,7 +336,9 @@ final class BioLabPanel extends LinearLayout {
     host.runOnUiThread(()->{if(!closed&&ticket==revision)status.setText("LPBT2: "+receipt.written()+" переходов записано · PPO + GAE…");});
    }else receipt=null;
    candidate=host.getFilesDir().toPath().resolve("biolab/models/candidates/biolab-"+java.util.UUID.randomUUID()+".lps2");
-   PpoGaeTrainer.Report report=BioLabPpoTrainer.updateBioLabCandidate(net,batch,candidate,PpoGaeTrainer.DEFAULT,()->ticket!=revision);
+   PpoGaeTrainer.Report report=frozen?BioLabFrozenPpo.train(net,verified,candidate,PpoGaeTrainer.DEFAULT,()->ticket!=revision):
+    BioLabPpoTrainer.updateBioLabCandidate(net,batch,candidate,PpoGaeTrainer.DEFAULT,()->ticket!=revision);
+   final String snapshotSha=frozen?hex(verified.snapshotSha()):"";
    final Path output=candidate;
    final byte[] checkedCandidate=StudentPolicyNet.load(output).toBytes();
    final String base64=Base64.encodeToString(policy,Base64.NO_WRAP),candidate64=Base64.encodeToString(checkedCandidate,Base64.NO_WRAP);
@@ -319,7 +348,7 @@ final class BioLabPanel extends LinearLayout {
      worker.execute(()->{try{Files.deleteIfExists(output);}catch(IOException ignored){}});
      return;
     }
-    if(researchRun!=null){beginEvaluation(ticket,base64,candidate64,output,report,receipt);return;}
+    if(researchRun!=null){beginEvaluation(ticket,base64,candidate64,output,report,receipt,snapshotSha);return;}
     finishWorld("PPO: "+report.eligibleSteps()+" переходов · "+report.changedParameters()+" параметров изменено · "+
       report.adamUpdates()+" обновлений · KL="+report.lastApproxKl()+" · кандидат сохранён, НЕ активирован. "+output.getFileName());
    });
@@ -331,7 +360,8 @@ final class BioLabPanel extends LinearLayout {
   }
  }
 
- private void beginEvaluation(long ticket,String base64,String candidate64,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt){
+ private static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return s.toString();}
+ private void beginEvaluation(long ticket,String base64,String candidate64,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt,String snapshotSha){
   final ResearchCoordinator.Lease lease=researchRun;
   if(!research.advance(lease,ResearchCoordinator.Phase.EVALUATE)){finishWorld("Исследование отменено.");return;}
   status.setText("Research: независимое сравнение кандидата и исходной сети…");
@@ -339,7 +369,7 @@ final class BioLabPanel extends LinearLayout {
   web.evaluateJavascript(script,result->{
    if(closed||ticket!=revision||!research.owns(lease))return;
    if(!"true".equals(result)){finishWorld("Сравнение не запущено; кандидат не активирован.");return;}
-   evaluationTick(ticket,lease,0,output,report,receipt);
+   evaluationTick(ticket,lease,0,output,report,receipt,snapshotSha);
   });
  }
  private static ResearchCoordinator.Arm ecologyArm(JSONObject a)throws Exception{
@@ -349,7 +379,7 @@ final class BioLabPanel extends LinearLayout {
    throw new IOException("ecology bounds");
   return new ResearchCoordinator.Arm(sum,stress,population,roots);
  }
- private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt){
+ private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report,BioLabResearchMemory.Receipt receipt,String snapshotSha){
   if(closed||ticket!=revision||!research.owns(lease))return;
   web.evaluateJavascript("window.localpilotBioLabResearch.advance()",payload->{
    if(closed||ticket!=revision||!research.owns(lease))return;
@@ -362,7 +392,7 @@ final class BioLabPanel extends LinearLayout {
     status.setText("Research: сравнение на новых мирах · "+ticks+"/800 парных тактов");
     if(!result.getBoolean("done")){
      if(ticks==800)throw new IOException("incomplete evaluation");
-     web.post(()->evaluationTick(ticket,lease,ticks,output,report,receipt));return;
+     web.post(()->evaluationTick(ticket,lease,ticks,output,report,receipt,snapshotSha));return;
     }
     if(ticks!=800||!"LPS2_JS_REFERENCE".equals(result.getString("inference")))throw new IOException("evaluation completion");
     JSONArray rows=result.getJSONArray("pairs");
@@ -385,6 +415,10 @@ final class BioLabPanel extends LinearLayout {
     if(receipt==null)throw new IOException("Missing LPBT2 receipt");
     result.put("lpbt2SessionId",receipt.sessionId());result.put("lpbt2Written",receipt.written());
     result.put("lpbt2TotalRecords",receipt.totalRecords());result.put("lpbt2PpoEligible",false);
+    boolean frozen=!snapshotSha.isEmpty();
+    if(!result.getJSONObject("modes").getString("brain").equals(frozen?"collective_roles":"off"))throw new IOException("evaluation mode");
+    result.put("trainingMode",frozen?"FROZEN_COLLECTIVE_HEADS_ONLY":"FIXED_OFFSETS");
+    result.put("hiddenLayersFrozen",frozen);result.put("adapterSnapshotSha256",snapshotSha);
     result.put("autoActivate",false);result.put("physicalDeviceVerified",false);
     final byte[] evidence=result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     worker.execute(()->{

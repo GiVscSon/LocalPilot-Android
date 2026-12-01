@@ -33,6 +33,8 @@ jobs:
       python3 -m unittest discover -s tests -p 'test_biolab_native_policy.py' -v
    - name: Verify actual BioLab trajectories through native PPO
      run: python3 -m unittest discover -s tests -p 'test_biolab_native_ppo.py' -v
+   - name: Verify real frozen collective BioLab rollout through native head-only PPO
+     run: python3 -m unittest discover -s tests -p 'test_biolab_frozen_ppo.py' -v
    - name: Release tooling regression checks
      run: python3 -m unittest discover -s tests -p 'test_release_tools.py' -v
    - name: Verify optional HTTPS telemetry receiver

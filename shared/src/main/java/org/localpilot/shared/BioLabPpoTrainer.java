@@ -22,6 +22,11 @@ public final class BioLabPpoTrainer {
  public static Report updateBioLabCandidate(StudentPolicyNet active,
                     BioLabPpoReplay.Batch rollout,Path candidateWeights,
                     Config config,java.util.function.BooleanSupplier stop)throws IOException {
+  return updateCandidate(active,rollout,candidateWeights,config,stop,false);
+ }
+ // Only the verified frozen-adapter intake may select head-only optimization.
+ static Report updateCandidate(StudentPolicyNet active,BioLabPpoReplay.Batch rollout,Path candidateWeights,
+                    Config config,java.util.function.BooleanSupplier stop,boolean freezeHidden)throws IOException {
   if(stop==null)throw new IllegalArgumentException("Missing cancellation token");
   checkStop(stop);
   if(candidateWeights==null)throw new IllegalArgumentException("Missing candidate path");
@@ -79,7 +84,14 @@ public final class BioLabPpoTrainer {
     epochValueLoss+=.5*diff*diff;
     backprop(trial,obs,fp,dz,config.valueCoef()*diff,gradients);
    }
+   if(freezeHidden){
+    java.util.Arrays.fill(gradients.w1,0);java.util.Arrays.fill(gradients.b1,0);
+    java.util.Arrays.fill(gradients.w2,0);java.util.Arrays.fill(gradients.b2,0);
+   }
    adam.step(trial,gradients,config,steps.size());
+   if(freezeHidden&&(!java.util.Arrays.equals(active.w1,trial.w1)||!java.util.Arrays.equals(active.b1,trial.b1)||
+      !java.util.Arrays.equals(active.w2,trial.w2)||!java.util.Arrays.equals(active.b2,trial.b2)))
+    throw new IllegalStateException("Frozen projection changed");
    trial.toBytes();
    double kl=0;
    for(var row:steps){
