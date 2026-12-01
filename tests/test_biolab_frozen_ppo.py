@@ -101,4 +101,37 @@ class FrozenPpoSmoke(unittest.TestCase):
             candidate=d/'biolab/models/candidates/biolab-frozen-smoke.lps2';private=d/'research-private';private.mkdir()
             subprocess.run(['java','-cp',str(d),'FrozenPpoSmoke',str(weights),str(binary),str(candidate),str(private)],check=True,timeout=120)
             self.assertEqual(candidate.stat().st_size,35120)
+            # A separate host experiment always evaluates all eight independent
+            # pairs for scientific reporting, even if the mobile screen rejects.
+            # Nothing is activated, and no improvement is asserted.
+            evidence=d/'heldout.json'
+            subprocess.run(['node',str(ROOT/'tests/research_candidate_holdout.cjs'),str(HTML),str(weights),str(candidate),str(evidence)],check=True,timeout=300)
+            result=json.loads(evidence.read_text())
+            self.assertEqual(len(result['screen']['pairs']),2)
+            self.assertEqual(len(result['heldout']['pairs']),8)
+            self.assertFalse(result['autoActivate'])
+            self.assertFalse(result['promoted'])
+            # Pass the actual world measurements to the shared Java gate.
+            # Do not implement an alternative gate in the test.
+            gate=d/'HoldoutGate.java'
+            gate.write_text(r"""
+import java.io.*;import java.util.*;import org.localpilot.shared.ResearchCoordinator;
+public class HoldoutGate {
+ static ResearchCoordinator.Arm arm(DataInputStream in)throws IOException{return new ResearchCoordinator.Arm(in.readLong(),in.readLong(),in.readInt(),in.readDouble());}
+ static List<ResearchCoordinator.Pair> pairs(DataInputStream in,int n)throws IOException{var out=new ArrayList<ResearchCoordinator.Pair>();for(int i=0;i<n;i++)out.add(new ResearchCoordinator.Pair(in.readUTF(),arm(in),arm(in)));return out;}
+ public static void main(String[] args)throws Exception{try(var in=new DataInputStream(new FileInputStream(args[0]))){String id=in.readUTF();var screen=pairs(in,2);var held=pairs(in,8);if(in.read()!=-1)throw new AssertionError("trailing evidence");var first=ResearchCoordinator.evaluate(screen);var second=ResearchCoordinator.evaluateHeldout(id,screen,held);if(first.autoActivate()||second.autoActivate())throw new AssertionError("activation");System.out.println("RESEARCH_ACTUAL_CANDIDATE_GATE screen="+first.diagnosticPass()+" heldout="+second.passed()+" reason="+second.reason()+" positive="+second.positivePairs()+" meanPopulationGain="+second.meanPopulationGain()+" meanStressGain="+second.meanStressGain()+" promoted=false");}}
+}
+""")
+            rawgate=d/'heldout.bin'
+            with rawgate.open('wb') as out:
+                def utf(s):
+                    b=s.encode('ascii');out.write(struct.pack('>H',len(b))+b)
+                utf(result['runId'])
+                for stage in ('screen','heldout'):
+                    for pair in result[stage]['pairs']:
+                        utf(pair['seed'])
+                        for key in ('baseline','candidate'):
+                            a=pair[key];out.write(struct.pack('>qqid',a['popTicks'],a['stressPopTicks'],a['finalPopulation'],a['effectiveRoots']))
+            subprocess.run(['javac','--release','17','-sourcepath',str(SHARED),'-d',str(d),str(gate)],check=True,timeout=60)
+            subprocess.run(['java','-cp',str(d),'HoldoutGate',str(rawgate)],check=True,timeout=30)
 if __name__=='__main__':unittest.main()

@@ -25,11 +25,12 @@ public final class HarnessRuntimeAcceptanceInstrumentation extends Instrumentati
  @Override public void onCreate(Bundle args){super.onCreate(args);
   String mode=args==null?null:args.getString("mode");
   if("g4-bootstrap".equals(mode)||"g4-matrix".equals(mode)){g4Args=new Bundle(args);start();return;}
-  if("biolab-cold-save".equals(mode)||"biolab-cold-restore".equals(mode)){bioLabColdMode=mode;start();return;}
+  if("biolab-cold-save".equals(mode)||"biolab-cold-restore".equals(mode)||"biolab-research".equals(mode)){bioLabColdMode=mode;start();return;}
   localFixture="import-local-pocket".equals(mode);
   preparePinnedModel=localFixture||"import-pinned-pocket".equals(mode);start();
  }
  @Override public void onStart(){
+  if("biolab-research".equals(bioLabColdMode)){new BioLabAndroidAcceptance(this).researchPhase();return;}
   if(bioLabColdMode!=null){new BioLabAndroidAcceptance(this).coldPhase("biolab-cold-save".equals(bioLabColdMode));return;}
   if(g4Args!=null){new G4DecisionExperimentHarness(this,g4Args).run();return;}
   if(preparePinnedModel){prepareModel();return;}

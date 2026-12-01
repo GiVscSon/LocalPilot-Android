@@ -212,6 +212,90 @@ final class BioLabAndroidAcceptance {
    runner.finish(pass?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
   }
  }
+ private static final String RESEARCH_BUTTON="Исследование · CPU → PPO → сравнение";
+ private static final String GLOBAL_STOP="■ STOP · NES + Android";
+ private static String hex(byte[] bytes){StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();}
+ private void clickOnMain(String text){
+  Button b=button(dashboard.getWindow().getDecorView(),text);
+  require(b!=null&&b.isShown()&&b.isEnabled()&&b.performClick(),"Click failed: "+text);
+ }
+ /** Dedicated isolated instrumentation entry point, separate from memory and
+  * cold-process evidence. Real controls, WebView, worker, journal and weights. */
+ void researchPhase(){
+  Bundle reply=new Bundle();JSONObject evidence=new JSONObject();boolean pass=false;
+  var coordinator=org.localpilot.shared.ResearchCoordinator.process();
+  var app=(Application)runner.getTargetContext().getApplicationContext();
+  File dir=runner.getTargetContext().getFilesDir();
+  File reportFile=new File(dir,"biolab-research-last.json");
+  app.registerActivityLifecycleCallbacks(callbacks);
+  try{
+   require(BuildConfig.HARNESS_TEST_FIXTURES&&"x86_64".equals(android.os.Build.SUPPORTED_ABIS[0]),"Isolated test APK required");
+   require(!reportFile.exists()&&!new File(dir,"biolab-lpbt2").exists()&&!new File(dir,"biolab/models/candidates").exists(),"Fresh research fixture required");
+   runner.getTargetContext().startActivity(new Intent(runner.getTargetContext(),HarnessDashboardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+   await(()->dashboard!=null,"Harness did not resume");enter();
+   js("document.getElementById('adaptationMode').value='inherited';document.getElementById('symbiogenesisMode').value='specialized';document.getElementById('morphogenesisMode').value='morphogenesis';document.getElementById('brainMode').value='collective_roles';document.getElementById('food').value='52';document.getElementById('stress').value='26';document.getElementById('mutation').value='55';true");
+   seed("research-frozen-parity-714");
+   for(int i=0;i<6;i++)js("for(let i=0;i<20;i++)document.getElementById('step').click();true");
+   require(tick()==120,"Wrong training fixture tick");
+   JSONObject original=snapshot();String before=original.toString();
+   byte[] baseline=android.util.Base64.decode(original.getJSONObject("world").getString("policy"),android.util.Base64.NO_WRAP);
+   String baselineSha=org.localpilot.shared.StudentPolicyNet.fromBytes(baseline).sha256();
+   runner.runOnMainSync(()->{
+    clickOnMain(RESEARCH_BUTTON);
+    require(coordinator.snapshot().phase()==org.localpilot.shared.ResearchCoordinator.Phase.CONNECT,"CONNECT not observed");
+    clickOnMain(GLOBAL_STOP);
+   });
+   await(()->enabled(RESEARCH_BUTTON),"CONNECT STOP did not unlock controls");
+   require(coordinator.snapshot().phase()==org.localpilot.shared.ResearchCoordinator.Phase.CANCELLED&&!reportFile.exists(),"CONNECT STOP published report");
+   require(before.equals(snapshot().toString()),"CONNECT STOP changed live world");
+   click(RESEARCH_BUTTON);
+   await(()->coordinator.snapshot().phase()==org.localpilot.shared.ResearchCoordinator.Phase.EVALUATE,"Real research did not enter EVALUATE");
+   runner.runOnMainSync(()->{
+    require(coordinator.snapshot().phase()==org.localpilot.shared.ResearchCoordinator.Phase.EVALUATE,"Evaluation phase not observed at STOP");
+    clickOnMain(GLOBAL_STOP);
+   });
+   await(()->enabled(RESEARCH_BUTTON),"EVALUATE STOP did not unlock controls");
+   require(coordinator.snapshot().phase()==org.localpilot.shared.ResearchCoordinator.Phase.CANCELLED&&!reportFile.exists(),"EVALUATE STOP published report");
+   require(before.equals(snapshot().toString()),"EVALUATE STOP changed live world");
+   click(RESEARCH_BUTTON);
+   long deadline=SystemClock.elapsedRealtime()+240000;
+   while(coordinator.snapshot().phase()!=org.localpilot.shared.ResearchCoordinator.Phase.COMPLETE){
+    require(coordinator.snapshot().phase()!=org.localpilot.shared.ResearchCoordinator.Phase.CANCELLED,"Research cancelled before completion");
+    require(SystemClock.elapsedRealtime()<deadline,"Research completion timeout");SystemClock.sleep(100);
+   }
+   await(()->enabled(RESEARCH_BUTTON),"Completed research did not unlock controls");
+   require(reportFile.isFile()&&reportFile.length()>0&&reportFile.length()<65536,"Missing complete research report");
+   JSONObject report=new JSONObject(new String(java.nio.file.Files.readAllBytes(reportFile.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+   require("LOCALPILOT_RESEARCH_RESULT2".equals(report.getString("format")),"Wrong report format");
+   require("FROZEN_COLLECTIVE_HEADS_ONLY".equals(report.getString("trainingMode"))&&report.getBoolean("hiddenLayersFrozen"),"Frozen optimizer not used");
+   require(!report.getBoolean("autoActivate")&&!report.getBoolean("promoted")&&!report.getBoolean("lpbt2PpoEligible"),"Unsafe activation/replay claim");
+   require(baselineSha.equals(report.getString("baselineSha256"))&&!baselineSha.equals(report.getString("candidateSha256")),"Candidate identity mismatch");
+   require(report.getInt("eligibleSteps")>0&&report.getInt("changedParameters")>0&&report.getInt("adamUpdates")>0&&report.getDouble("kl")<=0.02,"No real PPO result");
+   String name=report.getString("candidateFile");require(name.matches("biolab-[a-f0-9-]{36}\\.lps2"),"Invalid candidate filename");
+   File candidate=new File(dir,"biolab/models/candidates/"+name);
+   require(candidate.isFile()&&candidate.length()==35120,"Candidate not saved");
+   byte[] trained=java.nio.file.Files.readAllBytes(candidate.toPath());
+   require(org.localpilot.shared.StudentPolicyNet.fromBytes(trained).sha256().equals(report.getString("candidateSha256")),"Candidate checksum mismatch");
+   require(java.util.Arrays.equals(java.util.Arrays.copyOf(baseline,20+4*(4096+64+4096+64)),java.util.Arrays.copyOf(trained,20+4*(4096+64+4096+64))),"Frozen hidden layers changed");
+   var journal=new org.localpilot.shared.BioLabLpbt2Store(dir).readAllChunks();boolean linked=false;
+   for(var chunk:journal)if(chunk.sessionId==report.getInt("lpbt2SessionId")){
+    require(chunk.isAdaptersFrozen()&&!chunk.isPpoEligible()&&chunk.records().size()==report.getInt("lpbt2Written"),"Wrong journal admission");
+    require(baselineSha.equals(hex(chunk.policySha256()))&&report.getString("adapterSnapshotSha256").equals(hex(chunk.adapterStateSha256())),"Journal provenance mismatch");linked=true;
+   }
+   require(linked,"No linked LPBT2 session");
+   require(before.equals(snapshot().toString()),"Research changed active world or weights");
+   boolean heldout=report.getBoolean("heldoutExecuted");
+   require(report.getJSONArray("pairs").length()==(heldout?8:2)&&report.getBoolean("screenPassed")==heldout,"Wrong screening stages");
+   if(heldout)require(report.getJSONObject("screen").getJSONArray("pairs").length()==2,"Missing screen evidence");
+   evidence.put("result","ANDROID_BIOLAB_RESEARCH_PASS").put("realWebView",true).put("connectStop",true).put("evaluateStop",true)
+    .put("complete",true).put("activeWorldUnchanged",true).put("candidateVerified",true).put("journalLinked",true)
+    .put("report",report).put("physicalDevice",false).put("releaseReady",false);pass=true;
+  }catch(Throwable error){try{evidence.put("result","FAIL").put("error",error.toString());}catch(Exception ignored){}}
+  finally{
+   app.unregisterActivityLifecycleCallbacks(callbacks);HarnessDashboardActivity a=dashboard;if(a!=null)runner.runOnMainSync(a::finish);
+   reply.putString("evidence_json",evidence.toString());runner.finish(pass?Activity.RESULT_OK:Activity.RESULT_CANCELED,reply);
+  }
+ }
  JSONObject run()throws Exception{
   File dir=runner.getTargetContext().getFilesDir();
   File slot=new File(dir,"biolab-world-v1.bin");

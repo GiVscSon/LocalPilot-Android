@@ -2632,10 +2632,11 @@ function makeCollectiveBrainExperiment(state,food,mutation,stress,ticks=400){
 // Independent diagnostic evaluation. Fresh paired worlds use the exact
 // LPS2 reference inference, not the current world's native cache or RNG.
 class BioLabResearchEvaluation {
-  constructor(base,candidate,runId,modes){
+  constructor(base,candidate,runId,modes,stage='screen'){
     if(typeof runId!=='string'||!/^[a-f0-9-]{36}$/.test(runId))throw Error('Invalid research run');
     this.models=[base,candidate];
-    this.seeds=[0,1].map(i=>'research-'+runId+'-'+i);
+    if(!['screen','heldout'].includes(stage))throw Error('Invalid evaluation stage');
+    this.stage=stage;this.seeds=Array.from({length:stage==='heldout'?8:2},(_,i)=>(stage==='heldout'?'heldout-':'research-')+runId+'-'+i);
     this.config={food:.52,stress:.55,mutation:.55};
     this.modes={...modes};this.pairs=[];this.elapsed=0;this.index=0;
     this.nextPair();
@@ -2652,7 +2653,7 @@ class BioLabResearchEvaluation {
     });
   }
   advance(){
-    if(this.index>=2)throw Error('Evaluation finished');
+    if(this.index>=this.seeds.length)throw Error('Evaluation finished');
     // Yield between short slices; STOP and navigation can revoke future work.
     const started=performance.now();
     for(let n=0;n<4;n++){
@@ -2669,13 +2670,13 @@ class BioLabResearchEvaluation {
           finalPopulation:m.population,effectiveRoots:m.effectiveRoots??0};};
         this.pairs.push({seed:this.seeds[this.index],baseline:report(this.arms[0]),candidate:report(this.arms[1])});
         this.index++;this.elapsed=0;
-        if(this.index===2){this.arms=[];break;}
+        if(this.index===this.seeds.length){this.arms=[];break;}
         this.nextPair();break;
       }
       if(performance.now()-started>=50)break;
     }
-    return {ticks:this.index*400+this.elapsed,done:this.index===2,
-      pairs:this.index===2?this.pairs:[],config:this.config,modes:this.modes,
+    return {evaluationStage:this.stage,seedCount:this.seeds.length,ticksPerSeed:400,ticks:this.index*400+this.elapsed,done:this.index===this.seeds.length,
+      pairs:this.index===this.seeds.length?this.pairs:[],config:this.config,modes:this.modes,
       inference:'LPS2_JS_REFERENCE',autoActivate:false};
   }
 }
@@ -3337,14 +3338,14 @@ window.localpilotBioLabTrain=Object.freeze({
 });
 let researchEvaluation=null;
 window.localpilotBioLabResearch=Object.freeze({
-  begin(baseB64,candidateB64,runId){
+  begin(baseB64,candidateB64,runId,stage='screen'){
     try{
       if(!['off','collective_roles'].includes(world.brainMode)||baseB64===candidateB64||
          baseB64!==btoa(String.fromCharCode(...policySource.get(world.model))))return false;
       setRunning(false);cancelExperiment('ResearchCoordinator');stroke=null;fileRequest++;
       const decode=s=>parsePolicy(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
       researchEvaluation=new BioLabResearchEvaluation(decode(baseB64),decode(candidateB64),runId,{
-        adaptation:world.adaptationMode,symbiogenesis:world.symbiogenesisMode,morphogenesis:world.morphogenesisMode,brain:world.brainMode});
+        adaptation:world.adaptationMode,symbiogenesis:world.symbiogenesisMode,morphogenesis:world.morphogenesisMode,brain:world.brainMode},stage);
       return true;
     }catch{researchEvaluation=null;return false;}
   },
