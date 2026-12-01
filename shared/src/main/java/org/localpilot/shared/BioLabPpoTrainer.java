@@ -13,6 +13,17 @@ public final class BioLabPpoTrainer {
  public static Report updateBioLabCandidate(StudentPolicyNet active,
                     BioLabPpoReplay.Batch rollout,Path candidateWeights,
                     Config config)throws IOException {
+  return updateBioLabCandidate(active,rollout,candidateWeights,config,()->false);
+ }
+ private static void checkStop(java.util.function.BooleanSupplier stop){
+  if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())
+   throw new IllegalStateException("BIOLAB_PPO_CANCELLED_STOP");
+ }
+ public static Report updateBioLabCandidate(StudentPolicyNet active,
+                    BioLabPpoReplay.Batch rollout,Path candidateWeights,
+                    Config config,java.util.function.BooleanSupplier stop)throws IOException {
+  if(stop==null)throw new IllegalArgumentException("Missing cancellation token");
+  checkStop(stop);
   if(candidateWeights==null)throw new IllegalArgumentException("Missing candidate path");
   Path destination=candidateWeights.toAbsolutePath().normalize();
   Path parent=destination.getParent();
@@ -29,6 +40,7 @@ public final class BioLabPpoTrainer {
      java.nio.file.Files.isSymbolicLink(destination))
    throw new IOException("BIOLAB_CANDIDATE_DESTINATION_REQUIRED");
   var batch=BioLabPpoReplay.prepare(active,rollout,config);
+  checkStop(stop);
   var steps=batch.steps();
   float[] advantages=batch.targets().normalizedAdvantages(),targets=batch.targets().criticTargets();
   String before=active.sha256();
@@ -39,13 +51,13 @@ public final class BioLabPpoTrainer {
   int updates=0;
   boolean stoppedForKl=false;
   for(int epoch=0;epoch<config.epochs();epoch++){
-   if(Thread.currentThread().isInterrupted())throw new IllegalStateException("BIOLAB_PPO_CANCELLED_STOP");
+   checkStop(stop);
    // A trial update is only accepted if its measured post-update KL is safe.
    StudentPolicyNet trial=candidate.candidateCopy();
    Grad gradients=new Grad(trial.actionCount);
    double epochPolicyLoss=0,epochValueLoss=0;
    for(int t=0;t<steps.size();t++){
-    if(Thread.currentThread().isInterrupted())throw new IllegalStateException("BIOLAB_PPO_CANCELLED_STOP");
+    checkStop(stop);
     var row=steps.get(t);
     float[] obs=row.observation();
     var fp=BioLabPpoReplay.forward(trial,obs,row.legalMask(),row.offsets());
@@ -71,7 +83,7 @@ public final class BioLabPpoTrainer {
    trial.toBytes();
    double kl=0;
    for(var row:steps){
-    if(Thread.currentThread().isInterrupted())throw new IllegalStateException("BIOLAB_PPO_CANCELLED_STOP");
+    checkStop(stop);
     float p=BioLabPpoReplay.forward(trial,row.observation(),row.legalMask(),row.offsets()).probs()[row.action()];
     double diff=Math.log(p)-row.oldLogProb();
     if(!Double.isFinite(diff)||Math.abs(diff)>20)
@@ -95,7 +107,7 @@ public final class BioLabPpoTrainer {
    for(int j=0;j<4;j++)if(original[i+j]!=modified[i+j])different=true;
    if(different)changed++;
   }
-  if(Thread.currentThread().isInterrupted())throw new IllegalStateException("BIOLAB_PPO_CANCELLED_STOP");
+  checkStop(stop);
   candidate.saveAtomically(destination);
   if(!after.equals(StudentPolicyNet.load(destination).sha256())||!before.equals(active.sha256()))
    throw new IOException("BIOLAB_PPO_CANDIDATE_CHECKSUM_MISMATCH");
