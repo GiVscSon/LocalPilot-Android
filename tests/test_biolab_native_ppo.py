@@ -10,39 +10,17 @@ HTML=ROOT/"app/src/main/assets/biolab/microcosm.html"
 
 JS=r"""
 const fs=require('fs'),assert=require('node:assert/strict');
-let core=fs.readFileSync(process.argv[2],'utf8').split('<script type="module">')[1].split('const byId=id=>document.getElementById(id);')[0];
-const anchor='local,mask,a.offsets);';
-assert.equal(core.split(anchor).length,2);
-core=core.replace(anchor,'local,mask,a.offsets,a);');
-const api=new Function(core+'\nreturn {World,seededRandom,getDefaultPolicy,policySource};')();
+const core=fs.readFileSync(process.argv[2],'utf8').split('<script type="module">')[1].split('const byId=id=>document.getElementById(id);')[0];
+const api=new Function(core+'\nreturn {World,seededRandom,getDefaultPolicy,policySource,BioLabTrainingRollout};')();
 const policy=api.getDefaultPolicy(),w=new api.World(api.seededRandom('native-ppo-smoke-601'),policy);
 fs.writeFileSync(process.argv[3],api.policySource.get(policy));
-const tracked=new Map(w.cells.filter(Boolean).slice(0,32).map((cell,i)=>[cell,{id:i+1,steps:[],terminal:false,bootstrap:null}]));
-const original=w.chooseAction;
-w.chooseAction=function(food,hazard,kin,rivals,energy,light,mask,offsets,cell){
- const action=original.call(this,food,hazard,kin,rivals,energy,light,mask,offsets);
- const tr=tracked.get(cell);
- if(!tr||tr.terminal)return action;
- const obs=[Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,Math.round(Math.max(0,Math.min(1,energy/2.6))*3)/3,Math.round(light*3)/3,...Array(58).fill(0)].map(Math.fround);
- const fp=policy.forward(obs),offset=Array.from(offsets);
- const scores=Array.from(fp.logits,(v,i)=>mask&(1<<i)?v+offset[i]:-Infinity);
- const max=Math.max(...scores),exps=scores.map(v=>Math.exp(v-max)),sum=exps.reduce((a,b)=>a+b,0);
- if(w.time===9){tr.bootstrap={obs,mask,offset};return action;}
- tr.steps.push({tick:w.time,obs,mask,offset,action,logp:Math.log(exps[action]/sum),value:fp.value,before:energy,reward:0});
- return action;
-};
-for(let t=1;t<=9;t++){
- w.step({food:.52,stress:.26,mutation:.55});
- const living=new Set(w.cells.filter(Boolean));
- for(const [cell,tr] of tracked){
-  if(tr.terminal||!tr.steps.length)continue;
-  const last=tr.steps.at(-1);
-  if(t===9&&tr.bootstrap)continue; // actual next observation is enough; no reward from the excluded step
-  if(!living.has(cell)){last.reward=-1;tr.terminal=true;tr.bootstrap=null;}
-  else if(last.tick===t)last.reward=Math.max(-1,Math.min(1,cell.energy-last.before));
- }
-}
-const result=[...tracked.values()].filter(tr=>tr.steps.length);
+const saved=JSON.stringify(w.exportState());
+assert.throws(()=>new api.BioLabTrainingRollout(w,{food:.52,stress:.26,mutation:.55}));
+const rollout=new api.BioLabTrainingRollout(w,{food:.52,stress:.26,mutation:.55},false);
+let output;
+for(let i=1;i<=9;i++){output=rollout.advance();assert.equal(output.index,i);}
+assert.equal(JSON.stringify(w.exportState()),saved,'live world changed');
+const result=output.trajectories;
 assert.ok(result.length>0&&result.every(tr=>tr.terminal||tr.bootstrap));
 fs.writeFileSync(process.argv[4],JSON.stringify(result));
 """
