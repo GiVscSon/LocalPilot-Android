@@ -2593,6 +2593,56 @@ function makeCollectiveBrainExperiment(state,food,mutation,stress,ticks=400){
     }
   };
 }
+// Independent diagnostic evaluation. Fresh paired worlds use the exact
+// LPS2 reference inference, not the current world's native cache or RNG.
+class BioLabResearchEvaluation {
+  constructor(base,candidate,runId,modes){
+    if(typeof runId!=='string'||!/^[a-f0-9-]{36}$/.test(runId))throw Error('Invalid research run');
+    this.models=[base,candidate];
+    this.seeds=[0,1].map(i=>'research-'+runId+'-'+i);
+    this.config={food:.52,stress:.55,mutation:.55};
+    this.modes={...modes};this.pairs=[];this.elapsed=0;this.index=0;
+    this.nextPair();
+  }
+  nextPair(){
+    const seed=this.seeds[this.index];
+    this.arms=this.models.map(model=>{
+      const w=new World(seededRandom(seed),model);
+      resetAdaptation(w,this.modes.adaptation);
+      resetSymbiogenesis(w,this.modes.symbiogenesis);
+      resetMorphogenesis(w,this.modes.morphogenesis);
+      resetCollectiveBrain(w,'off');
+      return {w,popTicks:0,stressPopTicks:0};
+    });
+  }
+  advance(){
+    if(this.index>=2)throw Error('Evaluation finished');
+    // Yield between short slices; STOP and navigation can revoke future work.
+    const started=performance.now();
+    for(let n=0;n<4;n++){
+      const t=this.elapsed;
+      for(const arm of this.arms){
+        arm.w.step(phasedConfig(this.config,arm.w.time));
+        let pop=0;for(const a of arm.w.cells)if(a)pop++;
+        arm.popTicks+=pop;if(t>=160&&t<320)arm.stressPopTicks+=pop;
+      }
+      this.elapsed++;
+      if(this.elapsed===400){
+        const report=arm=>{const m=populationMetrics(arm.w);return {
+          popTicks:arm.popTicks,stressPopTicks:arm.stressPopTicks,
+          finalPopulation:m.population,effectiveRoots:m.effectiveRoots??0};};
+        this.pairs.push({seed:this.seeds[this.index],baseline:report(this.arms[0]),candidate:report(this.arms[1])});
+        this.index++;this.elapsed=0;
+        if(this.index===2){this.arms=[];break;}
+        this.nextPair();break;
+      }
+      if(performance.now()-started>=50)break;
+    }
+    return {ticks:this.index*400+this.elapsed,done:this.index===2,
+      pairs:this.index===2?this.pairs:[],config:this.config,modes:this.modes,
+      inference:'LPS2_JS_REFERENCE',autoActivate:false};
+  }
+}
 const byId=id=>document.getElementById(id);
 const canvas=byId('world'),ctx=canvas.getContext('2d'),frame=ctx.createImageData(width,height);
 const chart=byId('chart'),plot=chart.getContext('2d');
@@ -3004,7 +3054,7 @@ document.addEventListener('localpilot-import',e=>{
     loadPolicyFile(new File([bytes],name));
   }catch{setText('modelStatus','Не удалось получить веса LPS2 из LocalPilot.');}
 });
-document.addEventListener('localpilot-stop',()=>{trainingRollout=null;diagnosticState.enabled=false;fileRequest++;setRunning(false);cancelExperiment('Опыт остановлен командой STOP.');});
+document.addEventListener('localpilot-stop',()=>{researchEvaluation=null;trainingRollout=null;diagnosticState.enabled=false;fileRequest++;setRunning(false);cancelExperiment('Опыт остановлен командой STOP.');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){setRunning(false);cancelExperiment('Опыт остановлен: вкладка скрыта.');}});
 byId('defaultModel').onclick=()=>{
   fileRequest++;
@@ -3248,6 +3298,27 @@ window.localpilotBioLabTrain=Object.freeze({
    trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])));return true;
  }catch{trainingRollout=null;return false;}},
  advance(){try{if(!trainingRollout)return {error:'no rollout'};const r=trainingRollout.advance();if(r.index===9)trainingRollout=null;return r;}catch{trainingRollout=null;return {error:'rollout rejected'};}}
+});
+let researchEvaluation=null;
+window.localpilotBioLabResearch=Object.freeze({
+  begin(baseB64,candidateB64,runId){
+    try{
+      if(world.brainMode!=='off'||baseB64===candidateB64||
+         baseB64!==btoa(String.fromCharCode(...policySource.get(world.model))))return false;
+      setRunning(false);cancelExperiment('ResearchCoordinator');stroke=null;fileRequest++;
+      const decode=s=>parsePolicy(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
+      researchEvaluation=new BioLabResearchEvaluation(decode(baseB64),decode(candidateB64),runId,{
+        adaptation:world.adaptationMode,symbiogenesis:world.symbiogenesisMode,morphogenesis:world.morphogenesisMode});
+      return true;
+    }catch{researchEvaluation=null;return false;}
+  },
+  advance(){
+    try{
+      if(!researchEvaluation)return {error:'no evaluation'};
+      const result=researchEvaluation.advance();if(result.done)researchEvaluation=null;
+      return result;
+    }catch{researchEvaluation=null;return {error:'evaluation rejected'};}
+  }
 });
 window.localpilotBioLabStatus=()=>({tick:world.time,population:world.cells.filter(Boolean).length,nativePolicyConnected:nativePolicyTables.has(world.model),nativeDecisions:world.nativeDecisions||0});
 </script>
