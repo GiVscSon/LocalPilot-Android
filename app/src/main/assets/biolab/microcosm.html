@@ -2271,25 +2271,53 @@ class World {
 
 // PR #221 fixed-offset PPO contract. Dynamic v7 adapters require a separate verified replay.
 class BioLabTrainingRollout {
-  constructor(live,config,requireNative=true){
-    if(live.brainMode!=='off')throw Error('Disable adaptive brain for fixed-offset PPO');
+  constructor(live,config,requireNative=true,allowFrozen=false){
+    this.frozen=allowFrozen&&live.brainMode==='collective_roles';
+    if(live.brainMode!=='off'&&!this.frozen)throw Error('Unsupported PPO brain mode');
     const native=nativePolicyTables.get(live.model);
     if(requireNative&&!native)throw Error('Connect native policy first');
     this.world=World.fromState(live.exportState());if(native)nativePolicyTables.set(this.world.model,native);
     this.config={...config};this.startTick=this.world.time;this.index=0;
-    this.rows=new Map(this.world.cells.filter(Boolean).slice(0,32).map(cell=>[cell,{id:cell.lineage.id,steps:[],terminal:false,bootstrap:null}]));
+    this.snapshot=new Map();this.discarded=0;
+    let cohort=this.world.cells.filter(Boolean);
+    if(this.frozen){
+      const brain=this.world.brain;
+      // Freeze a private fork only, quantizing the exact parameters to the LPFS representation.
+      for(const p of brain.records.values())p.b=p.b.map(Math.fround);
+      brain.endTick=()=>{brain.pending.clear();};
+      brain.onColonySplit=()=>{};brain.onColonyMerge=()=>{};
+      const before=brain.before;
+      brain.before=(cell,proj)=>{
+        const delta=before.call(brain,cell,proj);
+        brain.lastFrozenDelta=Array.from(delta||Array(6).fill(0));return delta;
+      };
+      // Deliberate deterministic enrichment of colony cells; not a random population sample.
+      cohort.sort((a,b)=>Number((b.mColonyId||0)>0)-Number((a.mColonyId||0)>0));
+    }
+    this.rows=new Map(cohort.slice(0,32).map(cell=>[cell,{id:cell.lineage.id,steps:[],terminal:false,bootstrap:null}]));
     const original=this.world.chooseAction,session=this;
     this.world.chooseAction=function(food,hazard,kin,rivals,energy,light,mask,offsets,cell){
       const action=original.call(this,food,hazard,kin,rivals,energy,light,mask,offsets,cell);
       const tr=session.rows.get(cell);if(!tr||tr.terminal)return action;
       const obs=Array.from(Float32Array.from([Math.round(food*3)/3,Math.round(hazard*3)/3,kin/4,rivals/4,Math.round(clamp(energy/2.6,0,1)*3)/3,Math.round(light*3)/3,...Array(58).fill(0)]));
       const offset=Array.from(offsets);
-      if(session.index===9){tr.bootstrap={obs,mask,offset};return action;}
+      const colonyId=cell.mColonyId||0,roleId=cell.mRole||0;
+      const adapterDelta=session.frozen?this.brain.lastFrozenDelta.slice():Array(6).fill(0);
+      if(session.frozen){
+        const key=this.brain.current.key,p=this.brain.records.get(key);
+        const match=/^c(\d+)r([0-3])$/.exec(key);
+        const scope=match?'1:'+match[1]+':'+match[2]:'0:'+cell.lineage.id+':0';
+        if(!p)throw Error('Missing frozen weights');
+        const previous=session.snapshot.get(scope);
+        if(previous&&previous.some((v,i)=>v!==p.b[i]))throw Error('Frozen weights changed');
+        session.snapshot.set(scope,p.b.slice());
+      }
+      if(session.index===9){tr.bootstrap={obs,mask,offset,adapterDelta,colonyId,roleId};return action;}
       const scoreSum=this.actionScores.reduce((a,b)=>a+b,0);
       const probs=Array.from(this.actionScores,s=>s/scoreSum),p=probs[action];
       if(!(p>0&&p<=1))throw Error('Invalid probability');
       tr.steps.push({tick:this.time,obs,mask,offset,action,probs,
-        colonyId:cell.mColonyId||0,roleId:cell.mRole||0,
+        colonyId,roleId,adapterDelta,
         logp:Math.log(p),value:this.model.forward(obs).value,before:energy,reward:0});return action;
     };
   }
@@ -2299,14 +2327,19 @@ class BioLabTrainingRollout {
     const living=new Set(this.world.cells.filter(Boolean));
     for(const [cell,tr] of this.rows){if(tr.terminal||!tr.steps.length)continue;const last=tr.steps[tr.steps.length-1];
       if(this.index===9&&tr.bootstrap)continue;
-      if(!living.has(cell)){last.reward=-1;tr.terminal=true;tr.bootstrap=null;}
-      else if(last.tick===this.world.time)last.reward=clamp(cell.energy-last.before,-1,1);
+      if(!living.has(cell)){
+        // A death before a decision in a later tick has no matching action/reward record.
+        // Discard that trajectory rather than relabel a prior action as terminal.
+        if(this.frozen&&last.tick!==this.world.time){tr.discard=true;tr.terminal=true;this.discarded++;}
+        else{last.reward=-1;tr.terminal=true;tr.bootstrap=null;}
+      }else if(last.tick===this.world.time)last.reward=clamp(cell.energy-last.before,-1,1);
     }
     if(this.index<9)return {index:this.index,population:living.size};
-    const trajectories=Array.from(this.rows.values()).filter(tr=>tr.steps.length);
+    const trajectories=Array.from(this.rows.values()).filter(tr=>tr.steps.length&&!tr.discard);
     if(trajectories.some(tr=>!tr.terminal&&!tr.bootstrap))throw Error('Missing bootstrap');
     for(const tr of trajectories)for(const row of tr.steps)delete row.before;
-    return {index:9,startTick:this.startTick,policy:btoa(String.fromCharCode(...policySource.get(this.world.model))),trajectories,nativeDecisions:this.world.nativeDecisions||0};
+    return {index:9,startTick:this.startTick,policy:btoa(String.fromCharCode(...policySource.get(this.world.model))),trajectories,nativeDecisions:this.world.nativeDecisions||0,
+      frozen:this.frozen,adapterMode:this.frozen?3:0,snapshot:this.frozen?Array.from(this.snapshot):[],discarded:this.discarded};
   }
 }
 // A separate session envelope preserves the inputs required for future ticks.
@@ -2614,7 +2647,7 @@ class BioLabResearchEvaluation {
       resetAdaptation(w,this.modes.adaptation);
       resetSymbiogenesis(w,this.modes.symbiogenesis);
       resetMorphogenesis(w,this.modes.morphogenesis);
-      resetCollectiveBrain(w,'off');
+      resetCollectiveBrain(w,this.modes.brain||'off');
       return {w,popTicks:0,stressPopTicks:0};
     });
   }
@@ -3297,8 +3330,8 @@ window.localpilotBioLabTransitions=Object.freeze({
   clear(){resetDiagnostic();return true;}
 });
 window.localpilotBioLabTrain=Object.freeze({
- begin(){try{setRunning(false);cancelExperiment('PPO');stroke=null;fileRequest++;
-   trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])));return true;
+ begin(allowFrozen=false){try{setRunning(false);cancelExperiment('PPO');stroke=null;fileRequest++;
+   trainingRollout=new BioLabTrainingRollout(world,Object.fromEntries(sliders.map(id=>[id,Number(byId(id).value)/100])),true,allowFrozen===true);return true;
  }catch{trainingRollout=null;return false;}},
  advance(){try{if(!trainingRollout)return {error:'no rollout'};const r=trainingRollout.advance();if(r.index===9)trainingRollout=null;return r;}catch{trainingRollout=null;return {error:'rollout rejected'};}}
 });
@@ -3306,12 +3339,12 @@ let researchEvaluation=null;
 window.localpilotBioLabResearch=Object.freeze({
   begin(baseB64,candidateB64,runId){
     try{
-      if(world.brainMode!=='off'||baseB64===candidateB64||
+      if(!['off','collective_roles'].includes(world.brainMode)||baseB64===candidateB64||
          baseB64!==btoa(String.fromCharCode(...policySource.get(world.model))))return false;
       setRunning(false);cancelExperiment('ResearchCoordinator');stroke=null;fileRequest++;
       const decode=s=>parsePolicy(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
       researchEvaluation=new BioLabResearchEvaluation(decode(baseB64),decode(candidateB64),runId,{
-        adaptation:world.adaptationMode,symbiogenesis:world.symbiogenesisMode,morphogenesis:world.morphogenesisMode});
+        adaptation:world.adaptationMode,symbiogenesis:world.symbiogenesisMode,morphogenesis:world.morphogenesisMode,brain:world.brainMode});
       return true;
     }catch{researchEvaluation=null;return false;}
   },
