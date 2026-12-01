@@ -22,6 +22,7 @@ import org.localpilot.shared.BioLabNativePolicy;
 import org.localpilot.shared.BioLabPpoReplay;
 import org.localpilot.shared.BioLabPpoTrainer;
 import org.localpilot.shared.PpoGaeTrainer;
+import org.localpilot.shared.ResearchCoordinator;
 import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +49,9 @@ final class BioLabPanel extends LinearLayout {
  private final ExecutorService worker;
  private final WebView web;
  private final TextView status;
- private final Button active,saveWorld,restoreWorld,nativePolicy,trainPolicy;
+ private final Button active,saveWorld,restoreWorld,nativePolicy,trainPolicy,researchButton;
+ private final ResearchCoordinator research=ResearchCoordinator.process();
+ private ResearchCoordinator.Lease researchRun;
  private boolean trainingBusy;
  private final BioLabWorldStore worldStore;
  private boolean worldBusy;
@@ -75,6 +78,10 @@ final class BioLabPanel extends LinearLayout {
   trainPolicy.setText("PPO · собрать опыт и обучить кандидата");
   trainPolicy.setEnabled(false);trainPolicy.setOnClickListener(v->startTraining());
   addView(trainPolicy,new LayoutParams(-1,-2));
+  researchButton=new Button(host);researchButton.setAllCaps(false);
+  researchButton.setText("Исследование · CPU → PPO → сравнение");
+  researchButton.setEnabled(false);researchButton.setOnClickListener(v->startResearch());
+  addView(researchButton,new LayoutParams(-1,-2));
   LinearLayout memory=new LinearLayout(host);
   memory.setOrientation(HORIZONTAL);
   saveWorld=new Button(host);saveWorld.setAllCaps(false);saveWorld.setText("Сохранить мир");
@@ -135,8 +142,9 @@ final class BioLabPanel extends LinearLayout {
  }
 
  private void finishWorld(String message){
+  if(researchRun!=null){research.cancel(researchRun);researchRun=null;}
   worldBusy=false;trainingBusy=false;
-  active.setEnabled(ready);nativePolicy.setEnabled(ready);trainPolicy.setEnabled(ready);saveWorld.setEnabled(ready);restoreWorld.setEnabled(ready);
+  active.setEnabled(ready);nativePolicy.setEnabled(ready);trainPolicy.setEnabled(ready);researchButton.setEnabled(ready);saveWorld.setEnabled(ready);restoreWorld.setEnabled(ready);
   web.setVisibility(VISIBLE);
   if(message!=null)status.setText(message);
  }
@@ -144,12 +152,23 @@ final class BioLabPanel extends LinearLayout {
  private boolean beginWorld(String message){
   if(closed||!ready||worldBusy||chooser!=null)return false;
   worldBusy=true;
-  active.setEnabled(false);nativePolicy.setEnabled(false);trainPolicy.setEnabled(false);saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
+  active.setEnabled(false);nativePolicy.setEnabled(false);trainPolicy.setEnabled(false);researchButton.setEnabled(false);saveWorld.setEnabled(false);restoreWorld.setEnabled(false);
   status.setText(message);return true;
  }
 
+ private void startResearch(){
+  if(closed||!ready||worldBusy||chooser!=null)return;
+  researchRun=research.beginBioLab();
+  if(researchRun==null){status.setText("Другое исследование ещё выполняется.");return;}
+  connectNativePolicy();
+ }
+
  private void connectNativePolicy(){
-  if(!beginWorld("CPU StudentPolicyNet: готовлю таблицу состояний…"))return;
+  if(!beginWorld("CPU StudentPolicyNet: готовлю таблицу состояний…")){
+   if(researchRun!=null){research.cancel(researchRun);researchRun=null;}
+   return;
+  }
+  if(researchRun!=null){trainingBusy=true;web.setVisibility(INVISIBLE);}
   final long ticket=++revision;
   web.evaluateJavascript("window.localpilotBioLabNativePolicy.exportPolicy()",value->{
    if(closed||ticket!=revision)return;
@@ -176,6 +195,10 @@ final class BioLabPanel extends LinearLayout {
      String script="window.localpilotBioLabNativePolicy.install("+JSONObject.quote(encoded)+","+JSONObject.quote(payload)+")";
      web.evaluateJavascript(script,result->{
       if(closed||ticket!=revision)return;
+      if("true".equals(result)&&researchRun!=null){
+       if(!research.advance(researchRun,ResearchCoordinator.Phase.COLLECT)){finishWorld("Исследование отменено.");return;}
+       beginTraining(ticket);return;
+      }
       finishWorld("true".equals(result)?"CPU StudentPolicyNet подключён · "+digest.substring(0,12)+" · 6400 состояний. Возобновите мир.":"Таблица отклонена: модель изменилась или не прошла сверку.");
      });
     });
@@ -186,7 +209,9 @@ final class BioLabPanel extends LinearLayout {
  private void startTraining(){
   if(!beginWorld("PPO: проверяю нативную политику и копию мира…"))return;
   trainingBusy=true;
-  final long ticket=++revision;
+  beginTraining(++revision);
+ }
+ private void beginTraining(long ticket){
   web.setVisibility(INVISIBLE);
   web.evaluateJavascript("window.localpilotBioLabTrain.begin()",result->{
    if(closed||ticket!=revision)return;
@@ -205,6 +230,7 @@ final class BioLabPanel extends LinearLayout {
     JSONObject result=new JSONObject(payload);
     if(result.getInt("index")!=expected)throw new IOException("rollout sequence");
     if(expected<9){web.post(()->collectTrainingTick(ticket,expected+1));return;}
+    if(researchRun!=null&&!research.advance(researchRun,ResearchCoordinator.Phase.TRAIN))throw new IOException("research lease");
     status.setText("PPO + GAE: обучение отдельного кандидата…");
     worker.execute(()->trainCandidate(ticket,payload));
    }catch(Exception invalid){finishWorld("Сбор опыта отклонён; текущий мир и веса не изменены.");}
@@ -256,12 +282,15 @@ final class BioLabPanel extends LinearLayout {
    candidate=host.getFilesDir().toPath().resolve("biolab/models/candidates/biolab-"+java.util.UUID.randomUUID()+".lps2");
    PpoGaeTrainer.Report report=BioLabPpoTrainer.updateBioLabCandidate(net,batch,candidate,PpoGaeTrainer.DEFAULT,()->ticket!=revision);
    final Path output=candidate;
+   final byte[] checkedCandidate=StudentPolicyNet.load(output).toBytes();
+   final String base64=Base64.encodeToString(policy,Base64.NO_WRAP),candidate64=Base64.encodeToString(checkedCandidate,Base64.NO_WRAP);
    if(ticket!=revision){Files.deleteIfExists(output);return;}
    host.runOnUiThread(()->{
     if(closed||ticket!=revision){
      worker.execute(()->{try{Files.deleteIfExists(output);}catch(IOException ignored){}});
      return;
     }
+    if(researchRun!=null){beginEvaluation(ticket,base64,candidate64,output,report);return;}
     finishWorld("PPO: "+report.eligibleSteps()+" переходов · "+report.changedParameters()+" параметров изменено · "+
       report.adamUpdates()+" обновлений · KL="+report.lastApproxKl()+" · кандидат сохранён, НЕ активирован. "+output.getFileName());
    });
@@ -273,8 +302,81 @@ final class BioLabPanel extends LinearLayout {
   }
  }
 
+ private void beginEvaluation(long ticket,String base64,String candidate64,Path output,PpoGaeTrainer.Report report){
+  final ResearchCoordinator.Lease lease=researchRun;
+  if(!research.advance(lease,ResearchCoordinator.Phase.EVALUATE)){finishWorld("Исследование отменено.");return;}
+  status.setText("Research: независимое сравнение кандидата и исходной сети…");
+  String script="window.localpilotBioLabResearch.begin("+JSONObject.quote(base64)+","+JSONObject.quote(candidate64)+","+JSONObject.quote(lease.id())+")";
+  web.evaluateJavascript(script,result->{
+   if(closed||ticket!=revision||!research.owns(lease))return;
+   if(!"true".equals(result)){finishWorld("Сравнение не запущено; кандидат не активирован.");return;}
+   evaluationTick(ticket,lease,0,output,report);
+  });
+ }
+ private static ResearchCoordinator.Arm ecologyArm(JSONObject a)throws Exception{
+  long sum=a.getLong("popTicks"),stress=a.getLong("stressPopTicks");
+  int population=a.getInt("finalPopulation");double roots=a.getDouble("effectiveRoots");
+  if(sum>9120L*400||stress>9120L*160||population>9120||roots>population+1e-6)
+   throw new IOException("ecology bounds");
+  return new ResearchCoordinator.Arm(sum,stress,population,roots);
+ }
+ private void evaluationTick(long ticket,ResearchCoordinator.Lease lease,int previous,Path output,PpoGaeTrainer.Report report){
+  if(closed||ticket!=revision||!research.owns(lease))return;
+  web.evaluateJavascript("window.localpilotBioLabResearch.advance()",payload->{
+   if(closed||ticket!=revision||!research.owns(lease))return;
+   try{
+    if(payload==null||payload.length()>32768)throw new IOException("evaluation payload");
+    JSONObject result=new JSONObject(payload);
+    int ticks=result.getInt("ticks");
+    if(ticks<=previous||ticks>800||ticks-previous>4||result.getBoolean("autoActivate"))
+     throw new IOException("evaluation progress");
+    status.setText("Research: сравнение на новых мирах · "+ticks+"/800 парных тактов");
+    if(!result.getBoolean("done")){
+     if(ticks==800)throw new IOException("incomplete evaluation");
+     web.post(()->evaluationTick(ticket,lease,ticks,output,report));return;
+    }
+    if(ticks!=800||!"LPS2_JS_REFERENCE".equals(result.getString("inference")))throw new IOException("evaluation completion");
+    JSONArray rows=result.getJSONArray("pairs");
+    if(rows.length()!=2)throw new IOException("paired worlds");
+    List<ResearchCoordinator.Pair> pairs=new ArrayList<>();
+    for(int i=0;i<2;i++){
+     JSONObject row=rows.getJSONObject(i);
+     String seed=row.getString("seed");
+     if(!seed.equals("research-"+lease.id()+"-"+i))throw new IOException("evaluation seed");
+     pairs.add(new ResearchCoordinator.Pair(seed,ecologyArm(row.getJSONObject("baseline")),ecologyArm(row.getJSONObject("candidate"))));
+    }
+    ResearchCoordinator.Verdict verdict=ResearchCoordinator.evaluate(pairs);
+    result.put("format","LOCALPILOT_RESEARCH_RESULT1");
+    result.put("runId",lease.id());result.put("environment",lease.environment());
+    result.put("baselineSha256",report.shaBefore());result.put("candidateSha256",report.shaAfter());
+    result.put("candidateFile",output.getFileName().toString());
+    result.put("eligibleSteps",report.eligibleSteps());result.put("changedParameters",report.changedParameters());
+    result.put("adamUpdates",report.adamUpdates());result.put("kl",report.lastApproxKl());
+    result.put("diagnosticPass",verdict.diagnosticPass());result.put("reason",verdict.reason());
+    result.put("autoActivate",false);result.put("physicalDeviceVerified",false);
+    final byte[] evidence=result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    worker.execute(()->{
+     if(ticket!=revision||!research.owns(lease))return;
+     boolean saved=false;
+     android.util.AtomicFile store=new android.util.AtomicFile(new File(host.getFilesDir(),"biolab-research-last.json"));
+     FileOutputStream stream=null;
+     try{stream=store.startWrite();stream.write(evidence);store.finishWrite(stream);saved=true;}
+     catch(Exception ex){if(stream!=null)store.failWrite(stream);}
+     final boolean committed=saved;
+     host.runOnUiThread(()->{
+      if(closed||ticket!=revision||!research.owns(lease))return;
+      if(!committed){finishWorld("Сравнение выполнено, но отчёт не сохранён. Кандидат не активирован.");return;}
+      research.complete(lease);researchRun=null;
+      finishWorld("Research: 2 мира × 400 тактов; "+(verdict.diagnosticPass()?"диагностический порог пройден":"порог не пройден")+
+       " · "+report.changedParameters()+" изменённых параметров · отчёт сохранён. Кандидат НЕ активирован.");
+     });
+    });
+   }catch(Exception invalid){finishWorld("Сравнение отклонено; кандидат не активирован.");}
+  });
+ }
+
  private void saveCheckpoint(){
-  if(!beginWorld("Сохраняю мир LPBIOLAB1…"))return;
+  if(!beginWorld("Сохраняю мир Микрокосма…"))return;
   long ticket=++revision;
   web.evaluateJavascript("window.localpilotBioLabCheckpoint.snapshot()",payload->{
    if(closed||ticket!=revision)return;
@@ -385,6 +487,7 @@ final class BioLabPanel extends LinearLayout {
  void close(){
   if(closed)return;
   ++revision;closed=true;cancelChooser();
+  if(researchRun!=null){research.cancel(researchRun);researchRun=null;}
   web.stopLoading();removeView(web);web.destroy();
  }
 }
