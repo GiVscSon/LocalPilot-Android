@@ -14,6 +14,8 @@ on:
       - 'tools/verify_android_elf.py'
       - 'tests/test_android_elf.py'
       - 'tools/unified_in_app_smoke.py'
+      - 'tools/nes_ui_roundtrip_acceptance.py'
+      - 'tests/test_nes_ui_roundtrip_acceptance.py'
       - 'tools/harness_student_device_acceptance.py'
       - 'tools/run_harness_runtime_acceptance.py'
       - 'tools/run_g2_direct_gguf_acceptance.py'
@@ -656,6 +658,48 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: fast-motor-evidence/
+
+  nes-visible-roundtrip-timing:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[NES-UI-TIMING]')
+    needs: unified-emulator-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: LocalPilot-One-APK-X86-TEST-ONLY-${{ github.sha }}
+          path: app/build/outputs/apk/debug/
+      - name: Validate receipt guard and pinned public ROM
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_nes_ui_roundtrip_acceptance.py'
+          python3 tools/verify_public_nes.py build/nes-ui/VOID-LANCER-v1.0.0.nes
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Measure visible NES START, Save, Continue and verify STOP
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/nes_ui_roundtrip_acceptance.py --apk app/build/outputs/apk/debug/app-debug.apk --rom build/nes-ui/VOID-LANCER-v1.0.0.nes
+      - name: Preserve visible button timing evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalPilot-NES-Visible-Roundtrip-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: nes-ui-evidence/
 
   g4-experiment:
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[G4-EXPERIMENT]')
