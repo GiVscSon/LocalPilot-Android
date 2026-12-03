@@ -153,6 +153,7 @@ jobs:
           java tests/HarnessCoordinatorVerify.java
           java tests/NesModelHostVerify.java
           java tests/NesAgentToolsVerify.java
+          java tests/FastMotorContractVerify.java
           java tests/NesDecisionExperimentVerify.java
           python3 -m unittest discover -s tests -p 'test_g4_decision_experiment.py' -v
           python3 -m unittest discover -s tests -p 'test_pocket_real_game_profile.py' -v
