@@ -746,10 +746,18 @@ public final class NesEmulatorActivity extends Activity {
    (studentTraining==null||studentTraining.isDone());
  }
  private void freezeAndSave(){
+  if(activeRomBytes==null||!pageLoaded||frameEpoch.token().isEmpty()){
+   showState("Нет запущенной игры. Открой .nes через «Игра».");return;
+  }
   if(studentRemaining>0||progressBusy||studentTraining!=null&&!studentTraining.isDone()){
    autoplayBatchesRemaining=0;showState("Приостановлю после записи текущей серии; STOP доступен немедленно");return;
   }
-  if(!progressIdle()||activeRomBytes==null){showState("Сохранение ожидает завершения действия/серии");return;}
+  if(!progressIdle()){
+   showState("Идёт текущий сеанс. Нажми STOP, затем «Сохранить».");return;
+  }
+  if(frames<15||hash==0){
+   showState("Подожди первого игрового кадра и повтори сохранение.");return;
+  }
   autoplayBatchesRemaining=0;
   String epoch=frameEpoch.token();long revision=harness.stopRevision(),serial=++progressGeneration;
   progressBusy=true;
@@ -832,21 +840,25 @@ public final class NesEmulatorActivity extends Activity {
   },5000);
  }
  private void restoreProgress(boolean auto){
+  if(!pageLoaded||web==null){showState("NES загружается. Повтори загрузку сохранения.");return;}
   if(!progressIdle()){showState("Сначала завершите действие/обучение или нажмите STOP");return;}
   final long serial=++progressGeneration;final String priorEpoch=frameEpoch.token();progressBusy=true;
   progressIo.execute(()->{
    try{
     NesSaveStore.Save saved=NesSaveStore.load(progressVault());
-    if(saved==null)throw new IOException("Нет сохранённой игры");
     runOnUiThread(()->{
      if(closed||!resumed||serial!=progressGeneration||!priorEpoch.equals(frameEpoch.token()))return;
-     progressBusy=false;dendy=saved.dendy();
+     progressBusy=false;
+     if(saved==null){showState("Нет сохранённой игры. Запусти игру и нажми «Сохранить».");return;}
      boolean homebrew=java.util.Arrays.equals(saved.rom(),HomebrewNes.cartridge());
      if(auto&&!homebrew){showState("Сохранён внешний ROM: загрузите без автоигры; доверенной политики нет");return;}
+     dendy=saved.dendy();
      launchRom(saved.rom(),homebrew,saved,auto);
     });
    }catch(IOException|RuntimeException invalid){runOnUiThread(()->{
-    if(serial==progressGeneration){progressBusy=false;showState("Сохранение не загружено: "+invalid.getClass().getSimpleName());}
+    if(closed||!resumed||serial!=progressGeneration||!priorEpoch.equals(frameEpoch.token()))return;
+    progressBusy=false;
+    showState("Не удалось прочитать сохранение NES. Текущая игра не заменена.");
    });}
   });
  }
