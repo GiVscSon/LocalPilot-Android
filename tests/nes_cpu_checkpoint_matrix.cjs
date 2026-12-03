@@ -11,6 +11,16 @@ const CASES=Object.freeze([
  ["right-lane",["RIGHT+A","WAIT","WAIT","A"]],
  ["mixed-lane",["A","LEFT","A","RIGHT","A","WAIT"]],
 ]);
+// Locked additional cases; no change to either policy or the original cases.
+// Same ROM but different, pairwise-disjoint machine snapshots.
+const INDEPENDENT_CASES=Object.freeze([
+ ["quiet-open",["WAIT"]],
+ ["shift-up",["UP","WAIT"]],
+ ["far-left",["LEFT","LEFT","WAIT","A","WAIT"]],
+ ["far-right",["RIGHT","RIGHT","WAIT","A","WAIT"]],
+ ["late-cross-left",["A","A","RIGHT","WAIT","LEFT","LEFT","WAIT"]],
+ ["late-cross-right",["A","A","LEFT","WAIT","RIGHT","RIGHT","WAIT"]],
+]);
 function trackAndFire(s){
  const d=choose(s);
  if(d!=="A"||s.nearestEnemy===null)return d;
@@ -60,13 +70,16 @@ function lane(assets,rom,snap,checkpoint,policy){
   traceSha256:sha(JSON.stringify(trace)),actions:trace.map(x=>x[0]),
  };
 }
-function matrix(assets,rom){
+function matrix(assets,rom,independent=false){
  verifyAssets(assets,rom);
+ const development=independent?new Set(CASES.map(([,tape])=>
+  sha(JSON.stringify(frozenStart(assets,rom,tape).snap)))):null;
  const seen=new Set();
- const rows=CASES.map(([id,tape])=>{
+ const rows=(independent?INDEPENDENT_CASES:CASES).map(([id,tape])=>{
   const {snap,s}=frozenStart(assets,rom,tape);
   const checkpointSha256=sha(JSON.stringify(snap));
   assert.ok(!seen.has(checkpointSha256),"Duplicate checkpoint inflates sample count");
+  assert.ok(!development||!development.has(checkpointSha256),"Independent case reused development checkpoint");
   seen.add(checkpointSha256);
   return {id,checkpointFrame:snap.frame,checkpointHash:String(snap.hash>>>0),checkpointSha256,
    initialScore:s.score,initialLives:s.lives,
@@ -78,19 +91,27 @@ function matrix(assets,rom){
   total.bombsSpent+=r.bombsSpent;total.terminalRuns+=Number(r.terminal);
   return total;
  },{scoreDelta:0,killsDelta:0,livesLost:0,bombsSpent:0,terminalRuns:0})]));
- return {result:"VOID_LANCER_CPU_DEVELOPMENT_MATRIX_PASS",runtime:"HOST_JSNES",romSha256:ROM_SHA,assets:sourceIdentity(assets),
+ const baseline=totals.DODGE_FIRE_V1, candidate=totals.TRACK_FIRE_EXPERIMENTAL;
+ const casesWithWorseSurvival=rows.filter(row=>row.outcomes.TRACK_FIRE_EXPERIMENTAL.livesAfter<
+  row.outcomes.DODGE_FIRE_V1.livesAfter).map(row=>row.id);
+ // A larger sum with a sacrificed life in a counterexample is not sufficient for this gate.
+ const independentGate=independent?{baseline:"DODGE_FIRE_V1",candidate:"TRACK_FIRE_EXPERIMENTAL",
+  scoreDelta:candidate.scoreDelta-baseline.scoreDelta,casesWithWorseSurvival,
+  advancesToFurtherEvaluation:candidate.scoreDelta>baseline.scoreDelta&&casesWithWorseSurvival.length===0}:null;
+ return {result:independent?"VOID_LANCER_CPU_INDEPENDENT_MATRIX_PASS":"VOID_LANCER_CPU_DEVELOPMENT_MATRIX_PASS",runtime:"HOST_JSNES",romSha256:ROM_SHA,assets:sourceIdentity(assets),
    frameBudgetPerPolicy:BUDGET,holdFrames:HOLD,rows,totals,heldOut:false,trainedWeights:false,
-   physicalDevice:false,androidLatencyMeasured:false,promotePolicy:false};
+   independentOfDevelopment:independent,independentGate,physicalDevice:false,androidLatencyMeasured:false,promotePolicy:false};
 }
 if(require.main===module){
- const [assets,romFile,out]=process.argv.slice(2);
- if(!out)throw Error("Usage: ASSETS_DIR ROM REPORT.json");
+ const [assets,romFile,out,suite="development"]=process.argv.slice(2);
+ if(!out||!["development","independent"].includes(suite))throw Error("Usage: ASSETS_DIR ROM REPORT.json [development|independent]");
+ const independent=suite==="independent";
  const rom=fs.readFileSync(romFile);
- const first=matrix(assets,rom),repeat=matrix(assets,rom);
+ const first=matrix(assets,rom,independent),repeat=matrix(assets,rom,independent);
  assert.deepEqual(repeat,first,"The exact same checkpoint replay must be deterministic");
  assert.throws(()=>matrix(assets,Buffer.alloc(rom.length)),"A different or damaged ROM must be rejected");
  first.repeatedExact=true;
  fs.mkdirSync(path.dirname(out),{recursive:true});
  fs.writeFileSync(out,JSON.stringify(first,null,2)+"\n");
- console.log(first.result+" "+JSON.stringify({totals:first.totals,cases:first.rows.length,frameBudget:first.frameBudgetPerPolicy}));
+ console.log(first.result+" "+JSON.stringify({totals:first.totals,cases:first.rows.length,frameBudget:first.frameBudgetPerPolicy,independentGate:first.independentGate}));
 }
