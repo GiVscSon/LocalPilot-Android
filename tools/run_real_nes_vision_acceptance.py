@@ -202,7 +202,9 @@ def verify_pocket_inflight_stop(pid,rows,before,output):
     if point is None:raise RuntimeError('No visible STOP during real NES session')
     frame,frame_hash=rows[-1]['afterFrame'],rows[-1]['afterHash']
     prefix=('shell','logcat','--pid='+pid,'-d','-s')
-    deadline=time.monotonic()+15
+    # Emulator prefill alone has taken ~20 s before the sampler receipt.
+    # This is an observation deadline, not a change to runtime STOP or TTL.
+    deadline=time.monotonic()+40
     while time.monotonic()<deadline:
         logs=ui.adb(*prefix,'LocalPilotObservation:I','LocalPilotNative:I','*:S')
         if (f'profile=GAME_RAM frame={frame} hash={frame_hash} ' in logs
