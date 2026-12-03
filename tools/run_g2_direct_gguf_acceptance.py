@@ -90,7 +90,7 @@ def import_through_visible_saf(gguf, output):
     """Public CI-only file goes through actual picker and production import UI."""
     ui.adb('shell','am','start','-W','-n',PACKAGE+'/'+ui.MAIN);ui.wait_activity(ui.MAIN)
     # Internal core acceptance is explicitly separate from the user's real-game workspace.
-    ui.tap_text('Открыть консольную лабораторию · NES / Денди');ui.wait_activity(ui.GAMELAB)
+    ui.open_game_lab_from_main()
     ui.tap_text('Играть в NES / Денди');ui.wait_activity(ui.NES)
     import_picker_file(gguf,EXPECTED_SHA256,FIXTURE_NAME,output)
     ui.tap_text('Управление моделями NES',swipes=0)

@@ -26,6 +26,7 @@ UI_PATH = "/data/local/tmp/localpilot-unified-smoke.xml"
 BOUNDS = re.compile(r"^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$")
 HARNESS_NAVIGATION: list[dict] = []
 LAST_HARNESS_UI = ""
+BACK_NAVIGATION: list[dict] = []
 
 
 def adb(*argv: str, timeout: int = 45) -> str:
@@ -149,6 +150,7 @@ def write_failure_diagnostics(output: Path, error: Exception) -> None:
     evidence = {"result": "FAIL", "exception": str(error)[:1800],
                 "source": "isolated Android CI emulator", "releaseReady": False}
     evidence["harness_navigation"] = HARNESS_NAVIGATION[-8:]
+    evidence["back_navigation"] = BACK_NAVIGATION[-4:]
     try:
         xml = dump_ui()
         (directory / "failure-ui.xml").write_text(xml, encoding="utf-8")
@@ -351,11 +353,69 @@ def wait_activity(class_name: str, seconds: int = 12) -> None:
             last = resumed_activity()
         except RuntimeError:
             pass
-        if PACKAGE + "/" + class_name in last:
+        if _component(last) == PACKAGE + "/" + class_name:
             return
         time.sleep(.4)
     raise RuntimeError("Activity did not resume: " + class_name +
                        "; last=" + last[:200])
+
+
+def _component(line: str) -> str | None:
+    match = re.search(r"(?:^|\s)([\w.]+)/(\.?[\w.$]+)(?=[\s}]|$)", line)
+    if match is None:
+        return None
+    package, activity = match.groups()
+    return package + "/" + (package + activity if activity.startswith(".") else activity)
+
+
+def _back_stack_snapshot() -> list[str]:
+    raw = adb("shell", "dumpsys", "activity", "activities", timeout=15)
+    # Keep task IDs and exact ActivityRecord identities, in stack order.
+    return [line.strip() for line in raw.splitlines()
+            if "Hist #" in line and PACKAGE + "/" in line][-20:]
+
+
+def verify_back_edge(source: str, destination: str) -> None:
+    """Send exactly one real Back; never skip or replay a broken stack edge."""
+    wait_activity(source)
+    receipt = {"from": source, "to": destination, "before": _back_stack_snapshot()}
+    BACK_NAVIGATION.append(receipt)
+    try:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_activity(destination)
+    except RuntimeError as error:
+        try:
+            receipt["after"] = _back_stack_snapshot()
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as diagnostic:
+            receipt["after_error"] = str(diagnostic)[:300]
+        raise RuntimeError(f"Back edge {source} -> {destination}: {error}") from error
+    receipt["after"] = _back_stack_snapshot()
+
+
+def open_game_lab_from_main() -> None:
+    """Enter through the actual Main button, with one bounded cold-UI retry."""
+    label = "Открыть консольную лабораторию · NES / Денди"
+    wait_activity(MAIN)
+    tap_text(label)
+    try:
+        wait_activity(GAMELAB, seconds=7)
+    except RuntimeError:
+        if _component(resumed_activity()) != PACKAGE + "/" + MAIN:
+            raise
+        nodes = list(ET.fromstring(dump_ui()).iter("node"))
+        if not nodes or any(n.get("package") != PACKAGE for n in nodes):
+            raise RuntimeError("GameLab launch blocked by another window; no retry")
+        candidates = [n for n in nodes
+                      if n.get("class") == "android.widget.Button"
+                      and n.get("clickable") == "true" and n.get("enabled") == "true"
+                      and n.get("text", "").strip().casefold() == label.casefold()]
+        if len(candidates) != 1:
+            raise RuntimeError("GameLab button not uniquely visible; no retry")
+        point = target_bounds(ET.tostring(candidates[0], encoding="unicode"), label)
+        if point is None or _component(resumed_activity()) != PACKAGE + "/" + MAIN:
+            raise RuntimeError("GameLab button or its window changed; no retry")
+        adb("shell", "input", "tap", str(point[0]), str(point[1]))
+        wait_activity(GAMELAB)
 
 
 def one_process() -> str:
@@ -400,6 +460,7 @@ def verify_nes_model_library(process: str) -> dict:
 
 
 def verify(apk: Path, output: Path) -> dict:
+    BACK_NAVIGATION.clear()
     if not is_emulator():
         raise RuntimeError("EMULATOR_ONLY: will not install/test on a physical phone")
     if not apk.is_file():
@@ -482,14 +543,8 @@ def verify(apk: Path, output: Path) -> dict:
     checks.append({"name":"compact_workspace_controls_and_disclosure","status":"PASS"})
     checks.append(verify_nes_model_library(process))
 
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_activity(GAMELAB)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_activity(MODEL)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_activity(DASH)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_activity(MAIN)
+    for source, destination in ((NES, GAMELAB), (GAMELAB, MODEL), (MODEL, DASH), (DASH, MAIN)):
+        verify_back_edge(source, destination)
     checks.append({"name": "back_stack_single_package", "status": "PASS"})
 
     accessibility_after = adb("shell", "settings", "get", "secure",
@@ -507,6 +562,7 @@ def verify(apk: Path, output: Path) -> dict:
         "separateModelLabInstalled": False,
         "checks": checks,
         "harnessNavigation": HARNESS_NAVIGATION[-8:],
+        "backNavigation": BACK_NAVIGATION[-4:],
         "realGameMotion": "NOT_TESTED",
         "modelGeneration": "NOT_TESTED",
         "physicalAndroidTest": "NOT_VERIFIED",
