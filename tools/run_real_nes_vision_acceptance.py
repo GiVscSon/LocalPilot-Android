@@ -354,6 +354,13 @@ def verify(apk,directory,output,attempt=None):
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Привязать выбранный GGUF к NES',swipes=0)
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Бюджет GGUF:',swipes=0)
     click_exact('16 действий',package=PACKAGE)
+    if MODEL_PROFILE=='pocket':
+        ui.tap_text('Сохранить',swipes=0)
+        wait_nes_label('Нет запущенной игры. Открой .nes')
+        ui.tap_text('Игра',swipes=0)
+        ui.tap_text('Продолжить сохранение',swipes=0)
+        wait_nes_label('Нет сохранённой игры. Запусти игру')
+        print('REAL_ROM_EMPTY_SAVE_CONTROLS_PASS',flush=True)
     command('adb','push',str(directory/ROM),'/sdcard/Download/LOCALPILOT_CI_ONLY_VOIDLANCER.nes',timeout=60)
     ui.tap_text('Игра',swipes=0);ui.tap_text('Открыть .nes',swipes=0)
     picker_select_fixture('LOCALPILOT_CI_ONLY_VOIDLANCER.nes');ui.wait_activity(ui.NES)
