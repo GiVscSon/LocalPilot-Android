@@ -196,6 +196,19 @@ function visionProfileCurrent(){
  try{return visionProfile&&window.GameLabBridge&&typeof window.GameLabBridge.allowVisionProfile==="function"&&
   window.GameLabBridge.allowVisionProfile(activeRomSession)===true;}catch(error){return false;}
 }
+// Test fixture only: use an already saved, quiescent STEP boundary without
+// re-emitting onStepReady into the slow-agent path. No input is executed here.
+window.retroObserveFrozenFastFixture=function(session,frame,hash){
+ if(!nes||homebrewRom||!paused||!stepMode||agentTrial||!gamepadLatch||
+    gamepadLatch.down.size!==0||session!==activeRomSession||frame!==frames||
+    !validFrame||(validFrame|0)!==hash||!window.GameLabBridge||
+    typeof window.GameLabBridge.allowFrozenFastFixture!=="function"||
+    window.GameLabBridge.allowFrozenFastFixture(session)!==true)return null;
+ const state=readActualGameState();
+ if(state===null)return null;
+ visionProfile=true; // Existing per-frame permit and visionProfileCurrent still fence execution.
+ return state;
+};
 window.retroEnterVisionStepMode=function(){
  if(!nes||homebrewRom||!window.GameLabBridge||typeof window.GameLabBridge.allowVisionProfile!=="function"||
     window.GameLabBridge.allowVisionProfile(activeRomSession)!==true)return false;

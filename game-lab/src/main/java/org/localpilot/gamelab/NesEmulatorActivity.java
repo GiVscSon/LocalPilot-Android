@@ -539,6 +539,9 @@ public final class NesEmulatorActivity extends Activity {
      catch(IllegalArgumentException invalid){stopCpuExperiment("STOP: игровые данные после действия не прошли проверку");}
     });
    }
+   @JavascriptInterface public boolean allowFrozenFastFixture(String session){
+    return fastFixtureActive&&frameEpoch.current(session)&&VoidLancerGameState.ROM_SHA.equals(activeRomSha);
+   }
    @JavascriptInterface public boolean allowVisionProfile(String session){
     if(fastFixtureActive&&frameEpoch.current(session)&&VoidLancerGameState.ROM_SHA.equals(activeRomSha))return true;
     return genericVisionEpisode&&frameEpoch.current(session)&&getApplication() instanceof NesModelHost host&&
@@ -1212,7 +1215,8 @@ public final class NesEmulatorActivity extends Activity {
   final String button="RIGHT+A";
   final int hold=16;
   fastFixtureActive=true;
-  web.evaluateJavascript("window.retroEnterVisionStepMode()?readActualGameState():null",value->{
+  web.evaluateJavascript("window.retroObserveFrozenFastFixture("+org.json.JSONObject.quote(epoch)+
+    ","+frame+","+digest+")",value->{
    if(!fastFixtureActive||!resumed||closed||!frameEpoch.current(epoch)||
       harness.stopRevision()!=revision||frames!=frame||hash!=digest||
       !VoidLancerGameState.ROM_SHA.equals(activeRomSha))return;

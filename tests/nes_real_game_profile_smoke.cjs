@@ -6,15 +6,15 @@ assert.equal(crypto.createHash("sha256").update(raw).digest("hex"),"5eb801aca681
 const jsnes=require(path.resolve(core));
 const {FrameHeldButtons}=require("../game-lab/src/main/assets/nes/latched-buttons.js");
 const html=fs.readFileSync("game-lab/src/main/assets/nes/index.html","utf8");
-let timer=0,lease=null,serial=0,selectedSession="777",checksBeforeRevoke=Infinity;const timers=new Map(),events=[];
+let timer=0,lease=null,serial=0,selectedSession="777",checksBeforeRevoke=Infinity,fastFixture=false,stepReadyCount=0;const timers=new Map(),events=[];
 const context={jsnes,FrameHeldButtons,Uint8ClampedArray,Float32Array,
  atob:s=>Buffer.from(s,"base64").toString("latin1"),
  setInterval(fn){timers.set(++timer,fn);return timer;},clearInterval(id){timers.delete(id);},
  addEventListener(){},document:{addEventListener(){},getElementById(id){return id==="screen"?{
   getContext(){return {createImageData(){return {data:new Uint8ClampedArray(256*240*4)};},putImageData(){}};}
  }:{textContent:""};}},
- GameLabBridge:{onStatus(){},onFrame(){},onInput(){},onStepReady(){},onAgentAction(){},
-  allowVisionProfile:s=>s===selectedSession,realGameProfile:s=>s===selectedSession?"VOID_LANCER_V1":"",
+ GameLabBridge:{onStatus(){},onFrame(){},onInput(){},onStepReady(){stepReadyCount++;},onAgentAction(){},
+  allowFrozenFastFixture:s=>fastFixture&&s===selectedSession,allowVisionProfile:s=>s===selectedSession,realGameProfile:s=>s===selectedSession?"VOID_LANCER_V1":"",
   allowStep(s,n,f){return --checksBeforeRevoke>=0&&lease&&s===lease.session&&n===lease.nonce&&f===16;},
   onStepAction(){},onRealGameTransition(before,after,start,finish,s,n){events.push({before:before.split(',').map(Number),after:after.split(',').map(Number),start,finish,s,n});}
  }};
@@ -23,6 +23,19 @@ vm.runInContext(html.match(/<script>\s*([\s\S]*?)<\/script>/)[1],page,{timeout:3
 function tick(n){for(let i=0;i<n;i++)for(const fn of [...timers.values()])fn();}
 function step(button){lease={session:selectedSession,nonce:String(++serial).padStart(22,"r")};assert.equal(context.retroAiStep(button,16,lease.nonce),true);return events.at(-1);}
 assert.equal(context.retroLoadRom(raw.toString('base64'),false,false,"777"),true);tick(120);
+assert.equal(context.retroObserveFrozenFastFixture("777",120,123),null,"must already be frozen");
+const fixtureBoundary=context.retroFreezeForSave();
+assert.ok(fixtureBoundary);
+const callbacksBeforeFixture=stepReadyCount;
+assert.equal(context.retroObserveFrozenFastFixture("777",fixtureBoundary.frame,fixtureBoundary.hash),null,"requires test-only permission");
+fastFixture=true;
+assert.equal(context.retroObserveFrozenFastFixture("776",fixtureBoundary.frame,fixtureBoundary.hash),null,"cannot borrow a previous session");
+assert.equal(context.retroObserveFrozenFastFixture("777",fixtureBoundary.frame+1,fixtureBoundary.hash),null,"exact saved frame required");
+assert.equal(context.retroObserveFrozenFastFixture("777",fixtureBoundary.frame,fixtureBoundary.hash^1),null,"exact saved hash required");
+assert.match(context.retroObserveFrozenFastFixture("777",fixtureBoundary.frame,fixtureBoundary.hash),/^0,/);
+assert.equal(stepReadyCount,callbacksBeforeFixture,"fast fixture observes the saved checkpoint without reentering slow-agent setup");
+assert.equal(context.retroAiStep("RIGHT+A",16,"unauthorized0123456789"),false,"observing grants no input permit");
+fastFixture=false;
 assert.equal(context.retroEnterVisionStepMode(),true);
 assert.deepEqual(context.readActualGameState().split(',').map(Number).slice(10),[-1,-1,-1,-1],"uninitialized title object slots are not invented enemies");
 const started=step("START");
@@ -96,7 +109,7 @@ assert.equal(events.length,completed,"partial chord never becomes a completed tr
 assert.equal(vm.runInContext("gamepadLatch.down.size",page),0,"STOP releases all chord components");
 assert.equal(vm.runInContext("(nes.controllers[1].state[jsnes.Controller.BUTTON_A]&1)|(nes.controllers[1].state[jsnes.Controller.BUTTON_LEFT]&1)",page),0,"actual core buttons released after STOP");
 // A released controller must be sampled by the CPU to restore a menu edge.
-checksBeforeRevoke=Infinity;selectedSession="779";
+checksBeforeRevoke=Infinity,fastFixture=false,stepReadyCount=0;selectedSession="779";
 assert.equal(context.retroLoadRom(raw.toString('base64'),false,false,selectedSession),true);tick(120);
 assert.equal(context.retroEnterVisionStepMode(),true);step("START");
 for(let i=0;i<200&&context.readActualGameState().split(',')[0]==="1";i++)step("UP");
@@ -112,7 +125,7 @@ assert.equal(context.retroAiStep("WAIT",16,lease.nonce),false,"STOP also interru
 assert.equal(events.length,beforeWaitStop,"revoked partial WAIT never becomes completed evidence");
 // Actual core scoring validates that the unchanged16-decision gate is feasible.
 // Fixed input here is an explicit core test, never a model reply or NN evidence.
-checksBeforeRevoke=Infinity;selectedSession="780";
+checksBeforeRevoke=Infinity,fastFixture=false,stepReadyCount=0;selectedSession="780";
 assert.equal(context.retroLoadRom(raw.toString('base64'),false,false,selectedSession),true);tick(120);
 assert.equal(context.retroEnterVisionStepMode(),true);step("START");
 for(let i=0;i<15;i++)step("A");
