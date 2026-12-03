@@ -40,6 +40,7 @@ import org.localpilot.shared.HomebrewGoalReward;
 import org.localpilot.shared.ConsoleAgentContract;
 import org.localpilot.shared.NesModelHost;
 import org.localpilot.shared.VoidLancerGameState;
+import org.localpilot.shared.FastMotorContract;
 import org.localpilot.shared.HarnessCoordinator;
 import org.localpilot.shared.HarnessDemoWorkflow;
 import org.localpilot.shared.NesSaveStore;
@@ -60,6 +61,12 @@ import java.security.SecureRandom;
  * All inputs are OS-delivered touch events, not artificial ACK or rewards.
  */
 public final class NesEmulatorActivity extends Activity {
+ public static final String EXTRA_FAST_MOTOR_FIXTURE="org.localpilot.shared.FAST_MOTOR_FIXTURE";
+ private volatile boolean fastFixtureActive;
+ private boolean fastFixtureRequested(){
+  return getApplication() instanceof NesModelHost host&&host.nesTestFixturesAllowed()&&
+   getIntent().getBooleanExtra(EXTRA_FAST_MOTOR_FIXTURE,false);
+ }
  private static final int CHOOSE_ROM=101;
  private static final int CHOOSE_MODEL=102,CHOOSE_PROJECTOR=103;
  private String pendingModelSha="";
@@ -455,6 +462,11 @@ public final class NesEmulatorActivity extends Activity {
   actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));compact.addView(actions);
   TextView scope=new TextView(this);scope.setText(!libraryAvailable?"GGUF runtime не включён в эту сборку · ручная NES доступна":
     testFixturesAllowed()?"Внутренняя приёмка ядра · CPU":"Агент: текущая игра · GGUF · STOP всегда доступен");scope.setTextColor(HubContract.SECONDARY);scope.setTextSize(11);compact.addView(scope);
+  if(fastFixtureRequested()){
+   Button fastFixture=new Button(this);fastFixture.setText("Проверить CPU-шаг RIGHT+A");
+   fastFixture.setOnClickListener(v->runFastMotorFixture());
+   compact.addView(fastFixture);
+  }
   if(getPackageName().startsWith("org.localpilot.android"))root.addView(compact,2);
   stopCpuButton=new Button(this);
   stopCpuButton.setText(getPackageName().startsWith("org.localpilot.android")?"STOP":"STOP · немедленно остановить CPU-агента");
@@ -499,7 +511,7 @@ public final class NesEmulatorActivity extends Activity {
   });
   web.addJavascriptInterface(new Object(){
    @JavascriptInterface public String realGameProfile(String session){
-    return genericVisionEpisode&&frameEpoch.current(session)&&VoidLancerGameState.ROM_SHA.equals(activeRomSha)?VoidLancerGameState.PROFILE:"";
+    return (genericVisionEpisode||fastFixtureActive)&&frameEpoch.current(session)&&VoidLancerGameState.ROM_SHA.equals(activeRomSha)?VoidLancerGameState.PROFILE:"";
    }
    @JavascriptInterface public void onRealGameObservation(String data,String token,String session){
     runOnUiThread(()->{
@@ -510,10 +522,15 @@ public final class NesEmulatorActivity extends Activity {
    }
    @JavascriptInterface public void onRealGameTransition(String before,String after,int start,int finish,String session,String nonce){
     runOnUiThread(()->{
-     if(!genericVisionEpisode||!VoidLancerGameState.ROM_SHA.equals(activeRomSha)||!frameEpoch.current(session)||
+     if((!genericVisionEpisode&&!fastFixtureActive)||!VoidLancerGameState.ROM_SHA.equals(activeRomSha)||!frameEpoch.current(session)||
         pendingTrial==null||pendingPermit==null||!pendingPermit.nonce.equals(nonce)||pendingTrial.frame!=start||finish-start!=16)return;
      try{
-      pendingTrial.gameBefore=VoidLancerGameState.parse(before);pendingTrial.gameAfter=VoidLancerGameState.parse(after);
+      var observed=VoidLancerGameState.parse(before);
+      if(fastFixtureActive&&(pendingPermit.actor!=HarnessCoordinator.Actor.FAST_MOTOR||
+         !observed.equals(pendingTrial.gameBefore))){
+       stopCpuExperiment("STOP: CPU-шаг не совпал с исходным состоянием");return;
+      }
+      pendingTrial.gameBefore=observed;pendingTrial.gameAfter=VoidLancerGameState.parse(after);
       pendingTrial.actionNonce=nonce;
       if(getApplication() instanceof NesModelHost host&&host.nesTestFixturesAllowed())
        android.util.Log.i("LocalPilotObservation","transition_staged=true start="+start+" finish="+finish+
@@ -523,6 +540,7 @@ public final class NesEmulatorActivity extends Activity {
     });
    }
    @JavascriptInterface public boolean allowVisionProfile(String session){
+    if(fastFixtureActive&&frameEpoch.current(session)&&VoidLancerGameState.ROM_SHA.equals(activeRomSha))return true;
     return genericVisionEpisode&&frameEpoch.current(session)&&getApplication() instanceof NesModelHost host&&
       host.supportsNesGame(host.nesBoundModel(),activeRomSha);
    }
@@ -978,6 +996,7 @@ public final class NesEmulatorActivity extends Activity {
   final String stopEpoch=frameEpoch.token();
   final long stopRevision=harness.requestStop(stopEpoch,"STOP_OR_RECOVERY");
   cancelDirectInference();
+  fastFixtureActive=false;
   pendingPermit=null;pendingGoal=null;taskObservation=null;
   aiTicketNonce=null;aiSnapshot=false;queuedAiButton=null;aiRunning=false;
   studentStepRequested=false;studentRemaining=0;studentRollout.clear();studentLease=null;
@@ -1178,6 +1197,49 @@ public final class NesEmulatorActivity extends Activity {
     stopCpuExperiment("STOP: NES не подтвердил начало CPU-ввода");
   });
  }
+ /**
+  * Explicit x86 acceptance only. Reuses the real WebView, observation,
+  * synchronous lease fence and final ACK/frame check. No GGUF or PPO ledger.
+  */
+ private void runFastMotorFixture(){
+  if(!fastFixtureRequested()||fastFixtureActive||!progressIdle()||!aiFrozen||!resumed||closed||
+     !pageLoaded||web==null||frames<15||hash==0||!VoidLancerGameState.ROM_SHA.equals(activeRomSha)){
+   showState("CPU: сначала сохрани начатую VOID LANCER и заверши текущий ввод");return;
+  }
+  final int frame=frames,digest=hash;
+  final String epoch=frameEpoch.token();
+  final long revision=harness.stopRevision();
+  final String button="RIGHT+A";
+  final int hold=16;
+  fastFixtureActive=true;
+  web.evaluateJavascript("window.retroEnterVisionStepMode()?readActualGameState():null",value->{
+   if(!fastFixtureActive||!resumed||closed||!frameEpoch.current(epoch)||
+      harness.stopRevision()!=revision||frames!=frame||hash!=digest||
+      !VoidLancerGameState.ROM_SHA.equals(activeRomSha))return;
+   try{
+    Object raw=new org.json.JSONTokener(value==null?"null":value).nextValue();
+    if(!(raw instanceof String wire))throw new IllegalStateException("Absent real game observation");
+    var game=VoidLancerGameState.parse(wire);
+    long now=SystemClock.elapsedRealtime();
+    var ticket=harness.beginFastMotorStep(epoch,activeRomSha,true,frame,digest,now);
+    var proposal=new FastMotorContract.Proposal(activeRomSha,epoch,frame,digest,revision,now,
+      FastMotorContract.Source.EXPLICIT_ROM_HEURISTIC,"",button,hold);
+    var permit=harness.admitFastMotorStep(ticket,proposal,activeRomSha,game,frame,digest,
+      SystemClock.elapsedRealtime());
+    if(permit==null)throw new IllegalStateException("Fast step denied");
+    pendingPermit=permit;pendingTrial=new TrialPending(button,frame,digest);
+    pendingTrial.gameBefore=game;aiRunning=true;
+    web.evaluateJavascript("window.retroAiStep("+org.json.JSONObject.quote(button)+","+hold+","+
+      org.json.JSONObject.quote(permit.nonce)+")",ack->{
+       if(pendingPermit==permit&&!"true".equals(ack))stopCpuExperiment("STOP: JSNES отклонил CPU-шаг");
+      });
+   }catch(org.json.JSONException|RuntimeException invalid){stopCpuExperiment("STOP: наблюдение CPU-шаг не подтвердилось");}
+  });
+  web.postDelayed(()->{
+   if(fastFixtureActive&&frameEpoch.current(epoch)&&harness.stopRevision()==revision)
+    stopCpuExperiment("STOP: CPU-шаг не подтвердился");
+  },2500);
+ }
  private boolean beginTrial(String key,HarnessCoordinator.Actor actor){
   return beginTrial(key,actor,actor==HarnessCoordinator.Actor.MANUAL?0:ConsoleAgentContract.HOLD_FRAMES);
  }
@@ -1218,6 +1280,21 @@ public final class NesEmulatorActivity extends Activity {
       getApplication() instanceof NesModelHost host&&host.nesTestFixturesAllowed()){
     android.util.Log.i("LocalPilotManual","epoch="+frameEpoch.token()+" button="+current.button+
       " before="+current.frame+" after="+count+" hash="+Integer.toUnsignedString(pixelHash));
+   }
+   if(pendingPermit.actor==HarnessCoordinator.Actor.FAST_MOTOR){
+    pendingPermit=null;pendingTrial=null;aiRunning=false;fastFixtureActive=false;
+    var before=current.gameBefore;var after=current.gameAfter;
+    if(!fastFixtureRequested()||before==null||after==null||before.state()!=1||after.state()!=1||
+       after.x()<=before.x()||after.shots()==before.shots()&&after.bullets()<=before.bullets()){
+     stopCpuExperiment("STOP: движение и выстрел CPU не подтверждены");return;
+    }
+    android.util.Log.i("LocalPilotFastMotor","epoch="+frameEpoch.token()+" button="+current.button+
+      " before="+current.frame+" beforeHash="+Integer.toUnsignedString(current.hash)+
+      " after="+count+" afterHash="+Integer.toUnsignedString(pixelHash)+
+      " x0="+before.x()+" x1="+after.x()+" shots0="+before.shots()+" shots1="+after.shots()+
+      " bullets0="+before.bullets()+" bullets1="+after.bullets());
+    showState("CPU-шаг: движение и выстрел подтверждены");
+    return;
    }
    pendingPermit=null;
    // This goal has a verifiable ROM-RAM signal, unlike visual hash changes.

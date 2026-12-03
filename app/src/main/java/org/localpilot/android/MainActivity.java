@@ -21,7 +21,9 @@ public class MainActivity extends Activity {
    LinearLayout allSections=new LinearLayout(this);allSections.setOrientation(LinearLayout.VERTICAL);
    allSections.setVisibility(android.view.View.GONE);
    button(box,"Рабочее окно · игра и агент",()->startActivity(new Intent(this,org.localpilot.gamelab.NesEmulatorActivity.class)
-     .putExtra(org.localpilot.shared.NesModelHost.EXTRA_REAL_GAMES_ONLY,true)));
+     .putExtra(org.localpilot.shared.NesModelHost.EXTRA_REAL_GAMES_ONLY,true)
+     .putExtra(org.localpilot.gamelab.NesEmulatorActivity.EXTRA_FAST_MOTOR_FIXTURE,BuildConfig.HARNESS_TEST_FIXTURES&&
+       getIntent().getBooleanExtra(org.localpilot.gamelab.NesEmulatorActivity.EXTRA_FAST_MOTOR_FIXTURE,false))));
    Button more=new Button(this);more.setText("Ещё");more.setContentDescription("Открыть дополнительные настройки");
    more.setOnClickListener(v->{boolean open=allSections.getVisibility()!=android.view.View.VISIBLE;
     allSections.setVisibility(open?android.view.View.VISIBLE:android.view.View.GONE);
