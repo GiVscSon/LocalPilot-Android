@@ -263,6 +263,70 @@ def wait_nes_label(label, seconds=20):
     raise RuntimeError('NES did not show '+label)
 
 
+def observe_saved_void_lancer(rom_sha,machine):
+    if rom_sha!=ROM_SHA:raise ValueError('Manual check cannot interpret another ROM')
+    mem=machine['cpu']['mem']
+    state,x,y,lives=(mem[i] for i in (0,6,7,10))
+    if (any(type(i) is not int or i<0 or i>255 for i in (state,x,y,lives)) or state>3 or lives>9):
+        raise ValueError('Invalid pinned VOID LANCER CPU observation')
+    return dict(state=state,x=x,y=y,lives=lives)
+
+
+def verified_manual_move(previous, saved, ack):
+    epoch,key,start,end,digest=ack
+    start,end=int(start),int(end)
+    before,after=previous['gameAfter'],saved['observation']
+    if (epoch!=previous['epoch'] or key not in ('LEFT','RIGHT') or
+            not previous['afterFrame']<=start<end<=saved['frame'] or end-start<15 or int(digest)==0):
+        raise ValueError('No matching completed manual permit in the current game epoch')
+    if (saved['romSha256']!=ROM_SHA or str(saved['hash'] & 0xffffffff)==previous['afterHash'] or
+            before['state']!=1 or after['state']!=1 or before['lives']!=after['lives'] or
+            (after['x']>=before['x'] if key=='LEFT' else after['x']<=before['x'])):
+        raise ValueError('Actual saved ship position did not confirm the requested direction')
+    return dict(button=key,epoch=epoch,beforeFrame=start,afterFrame=end,afterHash=digest,
+                beforeX=before['x'],afterX=after['x'],savedFrame=saved['frame'])
+
+
+def verify_manual_after_stop(pid, previous, journal, old_inference, output):
+    # Collect trusted control coordinates while frozen so UI dumping does not
+    # consume the live game's timing window between handover and the real touch.
+    key='LEFT' if previous['gameAfter']['x']>=120 else 'RIGHT'
+    xml=ui.dump_ui()
+    points=[ui.target_bounds(xml,label) for label in ('Ручное','NES '+key+' button','Сохранить')]
+    if any(point is None for point in points):raise RuntimeError('Missing visible manual controls')
+    ui.wait_activity(ui.NES,seconds=3)
+    prefix=('shell','logcat','--pid='+pid,'-d','-s','LocalPilotManual:I','*:S')
+
+    def manual_receipts():
+        return re.findall(r'epoch=(\d+) button=(LEFT|RIGHT) before=(\d+) after=(\d+) hash=(\d+)',ui.adb(*prefix))
+
+    old=manual_receipts()
+    manual,button,save=([str(value) for value in point] for point in points)
+    ui.adb('shell','input','tap',*manual)
+    time.sleep(.25) # Allow JS to confirm STOP and release STEP_MODE.
+    ui.adb('shell','input','swipe',*button,*button,'450')
+    deadline=time.monotonic()+2
+    while time.monotonic()<deadline:
+        seen=manual_receipts()
+        if seen[:len(old)]!=old or len(seen)>len(old)+1:
+            raise RuntimeError('Unexpected extra or rewritten manual receipts')
+        if len(seen)==len(old)+1:break
+        time.sleep(.1)
+    else:raise RuntimeError('No completed manual permit after the real direction button')
+    ui.adb('shell','input','tap',*save)
+    wait_nes_label('Прогресс сохранён · NES кадр')
+    saved=checkpoint(observe_machine=observe_saved_void_lancer)
+    if seen[-1][1]!=key:raise RuntimeError('Manual receipt is not the direction actually pressed')
+    proof=verified_manual_move(previous,saved,seen[-1])
+    if (ui.one_process()!=pid or private_file(GAME_LEDGER,LEDGER_LIMIT)!=journal or
+            private_file(INFERENCE_LEDGER,LEDGER_LIMIT)!=old_inference):
+        raise RuntimeError('Manual handover replaced the app process, or work by the model reappeared')
+    proof.update(sameProcess=True,modelLedgerUnchanged=True)
+    (output.parent/'real-game-manual.json').write_text(json.dumps(proof,indent=2)+'\n')
+    print('REAL_ROM_MANUAL_AFTER_STOP_PASS '+json.dumps(proof),flush=True)
+    return proof
+
+
 def verify_pocket_resume(old_pid, previous, before, model_sha, output):
     """Public Save and Continue, across a full process restart, without auto-input."""
     ui.tap_text('Сохранить',swipes=0)
@@ -319,6 +383,7 @@ def verify_pocket_resume(old_pid, previous, before, model_sha, output):
                  oldLedgerPreserved=True,confirmedResumedMoves=len(new_rows),stopLedgerUnchanged=True)
     (output.parent/'real-game-resume.json').write_text(json.dumps(receipt,indent=2)+'\n')
     print('REAL_ROM_SAVE_RESUME_PASS '+json.dumps(receipt),flush=True)
+    receipt['manualHandover']=verify_manual_after_stop(pid,new_rows[-1],stable,inference,output)
     return receipt
 
 

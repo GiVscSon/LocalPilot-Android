@@ -1192,6 +1192,13 @@ public final class NesEmulatorActivity extends Activity {
     stopCpuExperiment("STOP: Harness отверг несогласованный NES-переход");
     return;
    }
+   // Fixture-only receipt of a completed real manual permit, not a reward or a tap ACK.
+   if(pendingPermit.actor==HarnessCoordinator.Actor.MANUAL&&
+      VoidLancerGameState.ROM_SHA.equals(activeRomSha)&&
+      getApplication() instanceof NesModelHost host&&host.nesTestFixturesAllowed()){
+    android.util.Log.i("LocalPilotManual","epoch="+frameEpoch.token()+" button="+current.button+
+      " before="+current.frame+" after="+count+" hash="+Integer.toUnsignedString(pixelHash));
+   }
    pendingPermit=null;
    // This goal has a verifiable ROM-RAM signal, unlike visual hash changes.
    // Only after core input ACK and a fresh final frame does it become evidence.

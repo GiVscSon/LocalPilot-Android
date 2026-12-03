@@ -17,7 +17,7 @@ ACTIVE='files/localpilot_vault/models/active/student-homebrew-v1.weights.bin'
 CANDIDATE='files/localpilot_vault/models/candidates/student-homebrew-v1.weights.bin'
 
 
-def decode(raw):
+def decode(raw, *, observe_machine=None):
     if not 160 <= len(raw) <= 7*1024*1024+4096 or raw[:4]!=b'NSV1':
         raise RuntimeError('Save schema/size invalid')
     if hashlib.sha256(raw[:-32]).digest()!=raw[-32:]:
@@ -36,10 +36,14 @@ def decode(raw):
         raise RuntimeError('Saved ROM/core identity mismatch')
     if state['schema']!='localpilot-jsnes-save-v1' or state['frame']!=frame or state['hash']!=pixel or frame<15 or pixel==0 or actions<0:
         raise RuntimeError('Saved runtime frame identity mismatch')
-    return dict(frame=frame,hash=pixel,actions=actions,policy=policy,romSha256=rom_hash.hex(),saveSha256=hashlib.sha256(raw).hexdigest())
+    metadata=dict(frame=frame,hash=pixel,actions=actions,policy=policy,romSha256=rom_hash.hex(),saveSha256=hashlib.sha256(raw).hexdigest())
+    if observe_machine is not None:
+        metadata['observation']=observe_machine(metadata['romSha256'],state['machine'])
+    return metadata
 
 
-def checkpoint():return decode(private_file(SAVE,7*1024*1024+4096))
+def checkpoint(*, observe_machine=None):
+    return decode(private_file(SAVE,7*1024*1024+4096),observe_machine=observe_machine)
 
 
 def wait_progress(minimum,seconds=120):
