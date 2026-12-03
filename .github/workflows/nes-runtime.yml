@@ -8,6 +8,8 @@ on:
       - 'game-lab/**'
       - 'tests/jsnes_nes_smoke.cjs'
       - 'shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java'
+      - 'shared/src/main/java/org/localpilot/shared/FastMotorContract.java'
+      - 'shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java'
       - 'tests/HarnessCoordinator*.java'
       - 'tests/nes_controller_framehold.cjs'
       - 'tests/nes_step_mode_smoke.cjs'
@@ -50,6 +52,8 @@ on:
       - 'game-lab/**'
       - 'tests/jsnes_nes_smoke.cjs'
       - 'shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java'
+      - 'shared/src/main/java/org/localpilot/shared/FastMotorContract.java'
+      - 'shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java'
       - 'tests/HarnessCoordinator*.java'
       - 'tests/nes_controller_framehold.cjs'
       - 'tests/nes_step_mode_smoke.cjs'
@@ -142,6 +146,8 @@ jobs:
           javac --release 17 -d build/student-policy \
             shared/src/main/java/org/localpilot/shared/ConsoleAgentContract.java \
             shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java \
+            shared/src/main/java/org/localpilot/shared/FastMotorContract.java \
+            shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java \
             shared/src/main/java/org/localpilot/shared/StudentPolicyNet.java \
             shared/src/main/java/org/localpilot/shared/HomebrewObs64.java \
             tests/StudentPolicyNetTest.java
@@ -153,6 +159,7 @@ jobs:
           javac --release 17 -d build/ppo-gae \
             shared/src/main/java/org/localpilot/shared/ConsoleAgentContract.java \
             shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java \
+            shared/src/main/java/org/localpilot/shared/FastMotorContract.java \
             shared/src/main/java/org/localpilot/shared/NesTrial.java \
             shared/src/main/java/org/localpilot/shared/HomebrewGoalReward.java \
             shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java \
@@ -170,6 +177,7 @@ jobs:
           javac --release 17 -d build/student-eval \
             shared/src/main/java/org/localpilot/shared/ConsoleAgentContract.java \
             shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java \
+            shared/src/main/java/org/localpilot/shared/FastMotorContract.java \
             shared/src/main/java/org/localpilot/shared/NesTrial.java \
             shared/src/main/java/org/localpilot/shared/HomebrewGoalReward.java \
             shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java \
@@ -188,6 +196,7 @@ jobs:
           javac --release 17 -d build/real-student \
             shared/src/main/java/org/localpilot/shared/ConsoleAgentContract.java \
             shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java \
+            shared/src/main/java/org/localpilot/shared/FastMotorContract.java \
             shared/src/main/java/org/localpilot/shared/NesTrial.java \
             shared/src/main/java/org/localpilot/shared/HomebrewGoalReward.java \
             shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java \
