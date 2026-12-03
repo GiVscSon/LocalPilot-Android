@@ -17,7 +17,7 @@ ACTIVE='files/localpilot_vault/models/active/student-homebrew-v1.weights.bin'
 CANDIDATE='files/localpilot_vault/models/candidates/student-homebrew-v1.weights.bin'
 
 
-def decode(raw, *, observe_machine=None):
+def decode(raw, *, observe_machine=None, observe_snapshot=None):
     if not 160 <= len(raw) <= 7*1024*1024+4096 or raw[:4]!=b'NSV1':
         raise RuntimeError('Save schema/size invalid')
     if hashlib.sha256(raw[:-32]).digest()!=raw[-32:]:
@@ -39,11 +39,13 @@ def decode(raw, *, observe_machine=None):
     metadata=dict(frame=frame,hash=pixel,actions=actions,policy=policy,romSha256=rom_hash.hex(),saveSha256=hashlib.sha256(raw).hexdigest())
     if observe_machine is not None:
         metadata['observation']=observe_machine(metadata['romSha256'],state['machine'])
+    if observe_snapshot is not None:
+        observe_snapshot(state)
     return metadata
 
 
-def checkpoint(*, observe_machine=None):
-    return decode(private_file(SAVE,7*1024*1024+4096),observe_machine=observe_machine)
+def checkpoint(*, observe_machine=None, observe_snapshot=None):
+    return decode(private_file(SAVE,7*1024*1024+4096),observe_machine=observe_machine,observe_snapshot=observe_snapshot)
 
 
 def wait_progress(minimum,seconds=120):
