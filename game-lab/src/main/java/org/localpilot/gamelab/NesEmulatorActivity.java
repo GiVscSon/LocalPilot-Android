@@ -406,7 +406,11 @@ public final class NesEmulatorActivity extends Activity {
   Button gameMenu=new Button(this);gameMenu.setText("Игра");
   gameMenu.setOnClickListener(v->{android.widget.PopupMenu menu=new android.widget.PopupMenu(this,gameMenu);
    if(compactWorkflowBusy()){showState("Агент занят текущей игрой; сначала останови его кнопкой STOP");return;}
-   menu.getMenu().add("VOID LANCER").setOnMenuItemClickListener(item->{if(download.isEnabled())download.performClick();return true;});
+   menu.getMenu().add("VOID LANCER").setOnMenuItemClickListener(item->{
+    if(download.isEnabled())download.performClick();
+    else showState("VOID LANCER уже загружается. Дождись результата проверки ROM.");
+    return true;
+   });
    menu.getMenu().add("Продолжить сохранение").setOnMenuItemClickListener(item->{viewSave.performClick();return true;});
    menu.getMenu().add("Открыть .nes").setOnMenuItemClickListener(item->{open.performClick();return true;});
    if(testFixturesAllowed())menu.getMenu().add("Тест ядра").setOnMenuItemClickListener(item->{demo.performClick();return true;});menu.show();
@@ -421,6 +425,7 @@ public final class NesEmulatorActivity extends Activity {
     else showState("Выбери GGUF в меню «Модели», затем открой настоящую игру. Для неизвестного игрового профиля нужен mmproj.");
    }
    else if(pos>0&&pos<=compactChoices.size())requestCompactWorkflow(HarnessDemoWorkflow.ggufMode(ggufBudget),compactChoices.get(pos-1).identity());
+   else showState("Модель ещё не выбрана. Открой «Модели» и выбери модель для этой игры.");
   });actions.addView(run,new LinearLayout.LayoutParams(0,-2,1));
   Button train=new Button(this);train.setText("Учить Student");train.setTextSize(11);
   train.setOnClickListener(v->requestCompactWorkflow(HarnessDemoWorkflow.STUDENT_TRAIN_16,null));
@@ -1459,7 +1464,8 @@ public final class NesEmulatorActivity extends Activity {
  }
  private void requestAiObservation(){
   if(!aiEligible()||snapshotGate.pending()||harness.hasPending()){
-   showState("ИИ: необходима активная встроенная NES, без другого выполняющегося действия");
+   if(genericVisionEpisode)stopCpuExperiment("STOP: агент не запустился. Дождись готовности NES и повтори.");
+   else showState("ИИ: необходима активная встроенная NES, без другого выполняющегося действия");
    return;
   }
   // A restored ordinary ROM is frozen but has no active native game profile.
@@ -1467,10 +1473,15 @@ public final class NesEmulatorActivity extends Activity {
   if(aiFrozen&&!genericVisionEpisode){requestFrozenAiObservation();return;}
   // JSNES confirms it has stopped the realtime timer and returns the
   // authoritative last frame/hash through onStepReady before a ticket exists.
-  web.evaluateJavascript(genericVisionEpisode?"window.retroEnterVisionStepMode()":"window.retroEnterStepMode()",result->{
-   if(!"true".equals(result)&&!aiFrozen){
-    harness.stopForEpoch(frameEpoch.token(),"STEP_MODE_UNAVAILABLE");
-    showState("STOP: эмулятор не подтвердил переход в STEP_MODE");
+  final String launchEpoch=frameEpoch.token();
+  final long launchGeneration=experimentGeneration;
+  final boolean realGameLaunch=genericVisionEpisode;
+  web.evaluateJavascript(realGameLaunch?"window.retroEnterVisionStepMode()":"window.retroEnterStepMode()",result->{
+   if(closed||!resumed||!frameEpoch.current(launchEpoch)||launchGeneration!=experimentGeneration)return;
+   if(!"true".equals(result)&&(realGameLaunch||!aiFrozen)){
+    // Clear budget and ownership as well as the current ticket. Otherwise the
+    // game/model controls still treat a refused start as a running episode.
+    stopCpuExperiment("STOP: NES не готова к шагам агента. Проверь игру и повтори запуск.");
    }
   });
  }
