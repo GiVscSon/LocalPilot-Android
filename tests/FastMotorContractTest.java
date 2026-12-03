@@ -28,6 +28,10 @@ public final class FastMotorContractTest {
   checks++;
  }
 
+ private static void require(boolean valid,String message){
+  if(!valid)throw new AssertionError(message);
+  checks++;
+ }
  private static FastMotorContract.Current context(HarnessCoordinator.Snapshot s,boolean stopPending){
   return new FastMotorContract.Current(ROM,s.epoch(),100,456,s.stopRevision(),true,stopPending,
     !s.waiting()&&!s.actionInFlight(),true,null,false,GAME);
@@ -92,6 +96,44 @@ public final class FastMotorContractTest {
   expect(FastMotorContract.Verdict.STOP_REVISION_MISMATCH,live,context(existing.snapshot(),false),1054);
   existing.reset("124",HarnessCoordinator.Mode.STEP_MODE);
   expect(FastMotorContract.Verdict.EPOCH_MISMATCH,live,context(existing.snapshot(),false),1055);
+  // The actual coordinator accepts a chord only through a dedicated fast ticket.
+  var slow=existing.beginGame("124",200,654,2000);
+  var chord=new FastMotorContract.Proposal(ROM,"124",200,654,existing.stopRevision(),2000,h,"","RIGHT+A",4);
+  require(existing.admitFastMotorStep(slow,chord,ROM,GAME,200,654,2001)==null,
+    "The fast port cannot consume an async ModelLab ticket");
+  require(existing.awaiting(slow),"Failing admission must not cancel the slow ticket");
+  existing.stop();
+  long rev=existing.stopRevision();
+  var fast=existing.beginFastMotorStep("124",ROM,true,200,654,2010);
+  chord=new FastMotorContract.Proposal(ROM,"124",200,654,rev,2010,h,"","RIGHT+A",4);
+  require(!existing.consume(fast.nonce,"124",200,654,2011),"ModelLab cannot consume a fast ticket");
+  require(existing.start(HarnessCoordinator.Actor.FAST_MOTOR,"124","RIGHT+A",200,654,4,2011)==null,
+    "Generic start cannot mint a fast permit");
+  var permit=existing.admitFastMotorStep(fast,chord,ROM,GAME,200,654,2011);
+  require(permit!=null&&permit.actor==HarnessCoordinator.Actor.FAST_MOTOR&&"RIGHT+A".equals(permit.button),
+    "Dedicated fresh ticket admits the tested chord");
+  require(existing.admitFastMotorStep(fast,chord,ROM,GAME,200,654,2012)==null,"Ticket cannot be reused");
+  require(existing.authorizesStep("124",permit.nonce,4,2012),"Current WebView step fence sees matching permit");
+  require(!existing.authorizesStep("124",permit.nonce,8,2012),"Wrong frame budget refused");
+  require(!existing.authorizesStep("124",permit.nonce,4,2262),"Expired fast permit refused");
+  long stoppedFast=existing.requestStop("124","USER_STOP");
+  require(!existing.authorizesStep("124",permit.nonce,4,2013),"STOP revokes fast permit immediately");
+  require(!existing.complete(permit,"124",204,655,true,true,2013),"Late callback cannot complete after STOP");
+  require(existing.confirmStop("124",stoppedFast),"Existing STOP acknowledgement retained");
+  var retired=existing.beginFastMotorStep("124",ROM,true,220,655,2400);
+  var late=new FastMotorContract.Proposal(ROM,"124",220,655,existing.stopRevision(),2400,h,"","RIGHT+A",4);
+  require(existing.admitFastMotorStep(retired,late,ROM,GAME,220,655,2651)==null,"Freshness comes from actual ticket age");
+  require(!existing.awaiting(retired),"Rejected proposal releases its own slot");
+  var retry=existing.beginFastMotorStep("124",ROM,true,220,655,2652);
+  var ok=new FastMotorContract.Proposal(ROM,"124",220,655,existing.stopRevision(),2652,h,"","RIGHT+A",4);
+  var retried=existing.admitFastMotorStep(retry,ok,ROM,GAME,220,655,2653);
+  require(retried!=null&&existing.complete(retried,"124",224,656,true,true,2654),
+    "Existing permit completion accepts exact frame and ACK, not reward");
+  existing.reset("125",HarnessCoordinator.Mode.REALTIME_MODE);
+  try{
+   existing.beginFastMotorStep("125",ROM,true,300,655,2800);
+   throw new AssertionError("This test seam must not enable real-time fast input");
+  }catch(IllegalStateException expected){checks++;}
   System.out.println("FAST_MOTOR_CONTRACT_HOST_PASS checks="+checks+
     " synthetic_contract_only=true gameEvidence=false");
  }

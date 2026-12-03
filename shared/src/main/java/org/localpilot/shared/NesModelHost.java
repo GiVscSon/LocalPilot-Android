@@ -28,7 +28,7 @@ public interface NesModelHost {
    this(ticket,romSha256,binding,ramX,ramY,png,TaskProfile.HOMEBREW_RAM);
   }
   public Observation {
-   if(ticket==null||binding==null||profile==null||romSha256==null||!romSha256.matches("[0-9a-f]{64}")||
+   if(ticket==null||ticket.fastMotor||binding==null||profile==null||romSha256==null||!romSha256.matches("[0-9a-f]{64}")||
       !((ramX==-1&&ramY==-1)||(ramX>=0&&ramX<=255&&ramY>=0&&ramY<=255)))
     throw new IllegalArgumentException("Invalid typed NES observation");
    if(profile==TaskProfile.HOMEBREW_RAM&&ticket.gameControls)throw new IllegalArgumentException("Game controls cannot enter homebrew policy");

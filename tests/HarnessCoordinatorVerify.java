@@ -11,6 +11,8 @@ class HarnessCoordinatorVerify {
     "--release","17","-d",out.toString(),
     "shared/src/main/java/org/localpilot/shared/ConsoleAgentContract.java",
     "shared/src/main/java/org/localpilot/shared/HarnessCoordinator.java",
+    "shared/src/main/java/org/localpilot/shared/FastMotorContract.java",
+    "shared/src/main/java/org/localpilot/shared/VoidLancerGameState.java",
     "tests/HarnessCoordinatorTest.java");
   if(compiled!=0)throw new AssertionError("Harness coordinator does not compile");
   try(URLClassLoader loader=new URLClassLoader(new URL[]{out.toUri().toURL()})){

@@ -12,7 +12,7 @@ import java.util.Base64;
  * preempted by another actor. Stale proposals always fail closed.
  */
 public final class HarnessCoordinator {
- public enum Actor { MANUAL, HEURISTIC, GGUF, STUDENT, PPO_STUDENT }
+ public enum Actor { MANUAL, HEURISTIC, GGUF, STUDENT, PPO_STUDENT, FAST_MOTOR }
  public enum Mode { STEP_MODE, REALTIME_MODE }
  /** Immutable read-only dashboard projection. This grants no input authority. */
  public record Snapshot(String epoch,String mode,String owner,boolean waiting,
@@ -22,10 +22,10 @@ public final class HarnessCoordinator {
   public final String nonce,epoch;
   public final int frame,hash;
   public final long issuedAt,stopRevision;
-  public final boolean gameControls;
-  private Ticket(String nonce,String epoch,int frame,int hash,long issuedAt,long revision,boolean gameControls){
+  public final boolean gameControls,fastMotor;
+  private Ticket(String nonce,String epoch,int frame,int hash,long issuedAt,long revision,boolean gameControls,boolean fastMotor){
    this.nonce=nonce;this.epoch=epoch;this.frame=frame;this.hash=hash;
-   this.issuedAt=issuedAt;this.stopRevision=revision;this.gameControls=gameControls;
+   this.issuedAt=issuedAt;this.stopRevision=revision;this.gameControls=gameControls;this.fastMotor=fastMotor;
   }
  }
  public static final class ActionPermit {
@@ -118,18 +118,29 @@ public final class HarnessCoordinator {
  /** Full NES menu buttons are scoped to an ordinary-game GGUF observation. */
  public synchronized Ticket beginGame(String expectedEpoch,int frame,int hash,long now){
   if(episode!=null||mode!=Mode.STEP_MODE)throw new IllegalStateException("Episode owns controller");
-  return beginObservation(expectedEpoch,frame,hash,now,true);
+  return beginObservation(expectedEpoch,frame,hash,now,true,false);
  }
  private Ticket beginObservation(String expectedEpoch,int frame,int hash,long now){
-  return beginObservation(expectedEpoch,frame,hash,now,false);
+  return beginObservation(expectedEpoch,frame,hash,now,false,false);
  }
- private Ticket beginObservation(String expectedEpoch,int frame,int hash,long now,boolean gameControls){
+ /**
+  * Isolated STEP_MODE integration seam. Not a real-time or default policy;
+  * callers must explicitly opt in and use the exact verified game profile.
+  */
+ public synchronized Ticket beginFastMotorStep(String expectedEpoch,String verifiedRomSha,
+     boolean heuristicOptIn,int frame,int hash,long now){
+  if(mode!=Mode.STEP_MODE||episode!=null||!heuristicOptIn||
+     !VoidLancerGameState.ROM_SHA.equals(verifiedRomSha))
+   throw new IllegalStateException("Fast step needs explicit opt-in and verified ROM");
+  return beginObservation(expectedEpoch,frame,hash,now,true,true);
+ }
+ private Ticket beginObservation(String expectedEpoch,int frame,int hash,long now,boolean gameControls,boolean fastMotor){
   if(maintenance!=null||stopPending||!matches(expectedEpoch)||waiting!=null||prepared!=null||active!=null||
      frame<15||hash==0||now<0)
    throw new IllegalStateException("Another NES input owner or unready observation");
   byte[] bytes=new byte[16];random.nextBytes(bytes);
   waiting=new Ticket(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes),
-    epoch,frame,hash,now,stopRevision,gameControls);
+    epoch,frame,hash,now,stopRevision,gameControls,fastMotor);
   return waiting;
  }
  /** Correlates a timeout/reply with the exact still-pending observation.
@@ -160,7 +171,7 @@ public final class HarnessCoordinator {
  public synchronized boolean consume(String nonce,String expectedEpoch,
                                      int currentFrame,int currentHash,long now){
   Ticket old=waiting;
-  if(old==null||!old.nonce.equals(nonce)||!matches(expectedEpoch)||!old.epoch.equals(expectedEpoch))
+  if(old==null||old.fastMotor||!old.nonce.equals(nonce)||!matches(expectedEpoch)||!old.epoch.equals(expectedEpoch))
    return false; // A stale reply never consumes somebody else's observation.
   waiting=null;
   if(old==null||!ConsoleAgentContract.tokenValid(nonce)||
@@ -182,8 +193,26 @@ public final class HarnessCoordinator {
   */
  public synchronized ActionPermit start(Actor actor,String expectedEpoch,
       String button,int frame,int hash,int holdFrames,long now){
-  if(episode!=null||actor==Actor.PPO_STUDENT)return null;
+  if(episode!=null||actor==Actor.PPO_STUDENT||actor==Actor.FAST_MOTOR)return null;
   return issue(actor,expectedEpoch,button,frame,hash,holdFrames,now);
+ }
+ /**
+  * One-use permit for a tested CPU chord; only from its own typed observation.
+  * Student weights and ModelLab suggestions cannot borrow this test seam.
+  */
+ public synchronized ActionPermit admitFastMotorStep(Ticket ticket,FastMotorContract.Proposal proposal,
+     String verifiedRomSha,VoidLancerGameState verifiedRam,int frame,int hash,long now){
+  if(ticket==null||!ticket.fastMotor||waiting!=ticket)return null;
+  waiting=null; // Consume only this observation, even if its own proposal is invalid.
+  if(maintenance!=null||stopPending||episode!=null||prepared!=null||active!=null||
+     mode!=Mode.STEP_MODE||!matches(ticket.epoch)||ticket.stopRevision!=stopRevision||
+     ticket.frame!=frame||ticket.hash!=hash||proposal==null||
+     proposal.source()!=FastMotorContract.Source.EXPLICIT_ROM_HEURISTIC||
+     proposal.observedAtElapsedMs()!=ticket.issuedAt)return null;
+  var current=new FastMotorContract.Current(verifiedRomSha,epoch,frame,hash,stopRevision,
+    true,false,true,true,null,false,verifiedRam);
+  if(FastMotorContract.inspect(proposal,current,now)!=FastMotorContract.Verdict.ADMISSIBLE)return null;
+  return mint(Actor.FAST_MOTOR,epoch,proposal.button(),frame,hash,proposal.frames(),now);
  }
  private ActionPermit issue(Actor actor,String expectedEpoch,String button,int frame,int hash,int holdFrames,long now){
   if(maintenance!=null||stopPending||actor==null||!matches(expectedEpoch)||active!=null||waiting!=null||
@@ -206,6 +235,9 @@ public final class HarnessCoordinator {
    if(actor==Actor.MANUAL ? holdFrames!=0 : holdFrames<4||holdFrames>60)
     return null;
   }
+  return mint(actor,expectedEpoch,button,frame,hash,holdFrames,now);
+ }
+ private ActionPermit mint(Actor actor,String expectedEpoch,String button,int frame,int hash,int holdFrames,long now){
   byte[] nonce=new byte[16];random.nextBytes(nonce);
   active=new ActionPermit(actor,mode,epoch,button,frame,hash,holdFrames,stopRevision,
     Base64.getUrlEncoder().withoutPadding().encodeToString(nonce),now);
@@ -218,10 +250,10 @@ public final class HarnessCoordinator {
  /** Synchronous WebView lease fence. A core frame already authorized may finish. */
  public synchronized boolean authorizesStep(String session,String nonce,int requestedFrames,long now){
   return !stopPending&&active!=null&&active.mode==Mode.STEP_MODE&&
-    (active.actor==Actor.GGUF||active.actor==Actor.STUDENT||active.actor==Actor.PPO_STUDENT)&&matches(session)&&
+    (active.actor==Actor.GGUF||active.actor==Actor.STUDENT||active.actor==Actor.PPO_STUDENT||active.actor==Actor.FAST_MOTOR)&&matches(session)&&
     active.epoch.equals(session)&&active.nonce.equals(nonce)&&active.holdFrames==requestedFrames&&
     active.stopRevision==stopRevision&&now>=active.issuedAt&&
-    now-active.issuedAt<=ConsoleAgentContract.TTL_MS;
+    now-active.issuedAt<=permitTtl(active);
  }
  public synchronized long requestStop(String session,String reason){
   if(!matches(session))return -1;
@@ -238,9 +270,9 @@ public final class HarnessCoordinator {
   if(permit==null||permit!=active||!matches(expectedEpoch))return false;
   long delta=(long)afterFrame-permit.beforeFrame;
   boolean exact=permit.mode==Mode.STEP_MODE&&
-    (permit.actor==Actor.GGUF||permit.actor==Actor.STUDENT||permit.actor==Actor.PPO_STUDENT);
+    (permit.actor==Actor.GGUF||permit.actor==Actor.STUDENT||permit.actor==Actor.PPO_STUDENT||permit.actor==Actor.FAST_MOTOR);
   if(stopPending||permit.stopRevision!=stopRevision||!downAck||!upAck||
-      now<permit.issuedAt||now-permit.issuedAt>ConsoleAgentContract.TTL_MS||
+      now<permit.issuedAt||now-permit.issuedAt>permitTtl(permit)||
       afterFrame<0||delta<(permit.holdFrames>0?permit.holdFrames:15)||
       exact&&delta!=permit.holdFrames||delta>600||afterHash==0){
    stop("UNVERIFIED_TRANSITION");return false;
@@ -256,6 +288,9 @@ public final class HarnessCoordinator {
   waiting=null;prepared=null;active=null;episode=null;
   if(!stopPending)++stopRevision;
   stopReason=reason==null||reason.isBlank()?"STOP":reason;
+ }
+ private static long permitTtl(ActionPermit permit){
+  return permit.actor==Actor.FAST_MOTOR?FastMotorContract.MAX_OBSERVATION_AGE_MS:ConsoleAgentContract.TTL_MS;
  }
  private boolean matches(String expectedEpoch){
   return expectedEpoch!=null&&!epoch.isEmpty()&&epoch.equals(expectedEpoch);
