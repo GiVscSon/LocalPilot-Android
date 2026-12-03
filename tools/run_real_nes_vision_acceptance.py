@@ -425,6 +425,65 @@ def verify_pocket_resume(old_pid, previous, before, model_sha, output):
     return receipt
 
 
+def verified_bound_model(labels, model_sha):
+    expected=(f'Установлена: import:{model_sha[:16]}', f'SHA-256 {model_sha}',
+              'BOUND: назначена NES', 'Инференс и пригодность к игре проверяются отдельно.')
+    if not any(set(expected)<=set(text.splitlines()) for text in labels):
+        raise ValueError('NES status did not show the exact bound model and full SHA-256')
+    return dict(modelId='import:'+model_sha[:16],modelSha256=model_sha,bound=True)
+
+
+def visible_model_binding(model_sha):
+    ui.tap_text('Управление моделями NES',swipes=0)
+    ui.tap_text('Статус выбранной модели',swipes=0)
+    deadline=time.monotonic()+12
+    while time.monotonic()<deadline:
+        labels=[n.get('text','') for n in ET.fromstring(ui.dump_ui()).iter('node')]
+        if any('Установлена:' in text for text in labels):break
+        time.sleep(.25)
+    else:raise RuntimeError('No model identity shown by the NES status button')
+    receipt=verified_bound_model(labels,model_sha)
+    click_exact('Закрыть',package=PACKAGE,button=True)
+    return receipt
+
+
+def require_model_controls_idle(pid):
+    ui.wait_activity(ui.NES,seconds=3)
+    if ui.one_process()!=pid:raise RuntimeError('Model controls changed the NES process')
+    files=ui.adb('shell','run-as',PACKAGE,'ls','files').splitlines()
+    if any(path.rsplit('/',1)[1] in files for path in (GAME_LEDGER,INFERENCE_LEDGER)):
+        raise RuntimeError('Model controls created gameplay or inference history before Agent')
+    logs=ui.adb('shell','logcat','--pid='+pid,'-d','-s',
+                'LocalPilotNative:I','LocalPilotTools:I','LocalPilotObservation:I','*:S')
+    if any(tag in logs for tag in ('phase=model_prepare','controller_sampler=','chosen=','profile=GAME_RAM')):
+        raise RuntimeError('Model controls initiated game observation or inference before Agent')
+
+
+def verify_pocket_model_controls(pid, model_sha, filename, output):
+    before=visible_model_binding(model_sha)
+    ui.tap_text('Управление моделями NES',swipes=0)
+    ui.tap_text('Проверить SHA-256 файлов',swipes=0)
+    result=wait_library_result('HASH_VERIFIED',output,'pocket-visible-file-verify')
+    if f'HASH_VERIFIED · SHA-256 {model_sha} · это проверка файлов, инференс ещё не проверен' not in result:
+        raise RuntimeError('File verification did not show the exact digest and separate inference status')
+    ui.tap_text('Управление моделями NES',swipes=0)
+    ui.tap_text('Импорт GGUF',swipes=0)
+    wrong_sha=('0' if model_sha[0]!='0' else '1')+model_sha[1:]
+    ui.enter_verified_sha256(wrong_sha,'Импорт GGUF')
+    click_exact('Выбрать файл',package=PACKAGE,button=True)
+    picker_select_fixture(filename)
+    wait_nes_label('Операция отклонена: не прошла проверка SHA-256',seconds=60)
+    click_exact('Закрыть',package=PACKAGE,button=True)
+    if visible_model_binding(model_sha)!=before:
+        raise RuntimeError('Rejected GGUF changed the previously bound model')
+    require_model_controls_idle(pid)
+    receipt=dict(**before,wrongDigestRejected=True,previousBindingPreserved=True,
+                 noInferenceBeforeAgent=True,modelFileHashVerified=True)
+    (output.parent/'real-game-model-controls.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    print('REAL_ROM_MODEL_CONTROLS_PASS '+json.dumps(receipt),flush=True)
+    return receipt
+
+
 def verify(apk,directory,output,attempt=None):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
@@ -453,8 +512,10 @@ def verify(apk,directory,output,attempt=None):
     if 'Учить Student' in public_ui or 'Внутренняя приёмка' in public_ui or 'Учебный ROM' in public_ui:
         raise RuntimeError('User workspace exposes educational controls or measurements')
     if ui.target_bounds(ui.dump_ui(),'Ручное') is None:raise RuntimeError('Manual control handover is missing')
-    import_picker_file(directory/MODEL,FILES[MODEL][1],'LOCALPILOT_CI_ONLY_GAME_MODEL.gguf',output)
+    model_fixture_name='LOCALPILOT_CI_ONLY_GAME_MODEL.gguf'
+    import_picker_file(directory/MODEL,FILES[MODEL][1],model_fixture_name,output)
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Привязать выбранный GGUF к NES',swipes=0)
+    model_controls=verify_pocket_model_controls(app_pid,FILES[MODEL][1],model_fixture_name,output) if MODEL_PROFILE=='pocket' else None
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Бюджет GGUF:',swipes=0)
     click_exact('16 действий',package=PACKAGE)
     if MODEL_PROFILE=='pocket':
@@ -467,6 +528,7 @@ def verify(apk,directory,output,attempt=None):
     command('adb','push',str(directory/ROM),'/sdcard/Download/LOCALPILOT_CI_ONLY_VOIDLANCER.nes',timeout=60)
     ui.tap_text('Игра',swipes=0);ui.tap_text('Открыть .nes',swipes=0)
     picker_select_fixture('LOCALPILOT_CI_ONLY_VOIDLANCER.nes');ui.wait_activity(ui.NES)
+    if MODEL_PROFILE=='pocket':require_model_controls_idle(app_pid)
     ui.tap_text('Запустить выбранного агента NES',swipes=0)
     deadline=time.monotonic()+16*120+45;rows=[]
     while time.monotonic()<deadline:
@@ -515,7 +577,7 @@ def verify(apk,directory,output,attempt=None):
                 transitions=rows,inferenceCallsForModel=calls,nativeSamplingStarted=native_sampling,modelToolCalls=tool_calls,exactModelActionAndFrameMatch=True,semanticGameControlVerified=True,
                 realScoreBefore=rows[0]['gameBefore']['score'],realScoreAfter=rows[-1]['gameAfter']['score'],
                 gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
-                inFlightStop=inflight_stop,saveResume=resume,
+                inFlightStop=inflight_stop,saveResume=resume,modelControls=model_controls,
                 modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='VERIFIED_ROM_RAM',visionInferencePerformed=False,
                 currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)
