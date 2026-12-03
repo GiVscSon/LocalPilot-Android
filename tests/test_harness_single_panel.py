@@ -69,7 +69,10 @@ class SingleNativeHarnessConsole(unittest.TestCase):
    self.assertIn('"'+title+'"',self.dash)
   script=source("tools/unified_in_app_smoke.py")
   self.assertIn('tap_text("Harness Console")',script)
-  self.assertIn('wait_activity(DASH)',script)
+  self.assertIn('wait_activity(DASH, seconds=7)',script)
+  for edge in ('(NES, GAMELAB)', '(GAMELAB, MODEL)', '(MODEL, DASH)', '(DASH, MAIN)'):
+   self.assertIn(edge,script)
+  self.assertIn('verify_back_edge(source, destination)',script)
   self.assertIn('tap_text("Открыть ModelLab")',script)
   self.assertIn('wait_activity(NES)',script)
 
