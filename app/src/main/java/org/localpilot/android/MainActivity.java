@@ -28,6 +28,9 @@ public class MainActivity extends Activity {
     more.setText(open?"Свернуть":"Ещё");more.setContentDescription(open?"Скрыть дополнительные настройки":"Открыть дополнительные настройки");});
    box.addView(more);box.addView(allSections);box=allSections;
   }
+  // Keep the existing GameLab route first inside the expanded section.
+  // Do not require a long scroll through unrelated Android/model setup.
+  button(box,"Открыть консольную лабораторию · NES / Денди",this::openGameLab);
   TextView help=new TextView(this);help.setText("1. Откройте игру и выберите её профиль: «Игра».\n2. Нажмите «Окно» и выберите приложение с игрой.\n3. Нажмите «Старт» и разрешите показ экрана.\n\nSTOP останавливает игру агента. В первый раз включите управление кнопкой ниже.");box.addView(help);
   section(box,"01 · Системное управление · дополнительные возможности");
   button(box,"Включить управление",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -53,7 +56,6 @@ public class MainActivity extends Activity {
   TextView labCaption=new TextView(this);
   labCaption.setText("В Harness Console: реальные окружения NES и Android, выбранная модель, запуск, STOP, журналы и обучение. Отдельные NES-эпизоды GGUF подтверждены; NFS и универсальное зрение MNN-Pocket пока не проверены. Для каждой Android-игры нужен совместимый профиль и свежий кадр.");
   labCaption.setTextColor(HubContract.SECONDARY);box.addView(labCaption);
-  button(box,"Открыть консольную лабораторию · NES / Денди",this::openGameLab);
   consoleExperience=new TextView(this);
   consoleExperience.setTextColor(HubContract.SECONDARY);
   consoleExperience.setText("NES: проверяю общий журнал агента...");
