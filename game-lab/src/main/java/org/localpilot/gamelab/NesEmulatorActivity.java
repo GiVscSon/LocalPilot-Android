@@ -71,7 +71,7 @@ public final class NesEmulatorActivity extends Activity {
  private static final String[] GAMEPAD={"UP","LEFT","DOWN","RIGHT","SELECT","START","B","A"};
  private WebView web;
  private TextView state;
- private TextView learningResult;
+ private TextView learningResult,journalEvidence;
  private android.widget.Spinner compactModels;
  private boolean compactModelsInitialized;
  private android.widget.ScrollView detailsPanel;
@@ -353,36 +353,56 @@ public final class NesEmulatorActivity extends Activity {
    actionPanel.addView(modelTools);
    if(!testFixturesAllowed())modelTools.setVisibility(View.GONE);
    Button journal=new Button(this);journal.setText("Состояние и опыт");
-   TextView evidence=new TextView(this);evidence.setTextColor(HubContract.TEXT);
+   TextView evidence=new TextView(this);journalEvidence=evidence;evidence.setTextColor(HubContract.TEXT);
    evidence.setVisibility(View.GONE);
+   final long[] journalRequest={0};
    journal.setOnClickListener(v->{
+    final long request=++journalRequest[0];
     if(evidence.getVisibility()==View.VISIBLE){evidence.setVisibility(View.GONE);return;}
     evidence.setVisibility(View.VISIBLE);
+    final String selectedRom=activeRomSha,selectedEpoch=frameEpoch.token();
+    final boolean lab=testFixturesAllowed();
     var snapshot=harness.snapshot();
     String controller="Кадр "+frames+" · "+snapshot.mode()+" · владелец "+snapshot.owner()+
       "\nОжидание модели: "+snapshot.waiting()+" · выполняется действие: "+snapshot.actionInFlight()+
       "\nПоследний STOP: "+snapshot.lastStopReason();
-    evidence.setText(controller+"\nПроверяю сохранённый опыт…");
+    evidence.setText("Проверяю сохранённый опыт…");
     progressIo.execute(()->{
      String history;
      try{
-      if(!testFixturesAllowed()){
+      if(!lab){
        var rows=ConsoleExperienceMemory.readGeneric(getFilesDir().toPath());
-       String latest="Нет сохранённых результатов настоящей игры";
-       for(var row:rows)if(row.romSha().equals(activeRomSha)&&row.after()!=null)latest=row.after().display();
-       history="\n"+latest+"\nВеса модели по этим записям не обучаются.";
+       int confirmed=0;
+       ConsoleExperienceMemory.GenericEpisode latest=null;
+       for(var row:rows)if(row.romSha().equals(selectedRom)){
+        confirmed++;latest=row;
+       }
+       if(latest==null)history="Нет сохранённых результатов текущей игры.";
+       else{
+        String state=latest.after()==null?"Состояние игры не распознано.":latest.after().display();
+        history="Журнал NES · подтверждённых ходов: "+confirmed+
+          "\nПоследний ход: "+latest.trial().button+" · кадр "+latest.trial().frameAfter+"\n"+state;
+       }
+       history+="\nЗаписи не используются для обучения модели.";
       }else{
-      var replay=VerifiedPpoReplayStore.summary(progressVault());
-      history="\nPPO: "+replay.steps()+" пригодных переходов · "+replay.batches()+" серий"+
-       "\nИсточник награды: проверенная RAM учебного ROM · сумма "+replay.rewardSum()+
-       "\nНезависимая оценка и активация кандидата в приложении пока недоступны.";
+       var replay=VerifiedPpoReplayStore.summary(progressVault());
+       history="PPO: "+replay.steps()+" пригодных переходов · "+replay.batches()+" серий"+
+        "\nИсточник награды: проверенная RAM учебного ROM · сумма "+replay.rewardSum()+
+        "\nНезависимая оценка и активация кандидата в приложении пока недоступны.";
       }
-     }catch(IOException|RuntimeException invalid){history="\nSTOP: журнал опыта не прошёл проверку";}
-     String result=controller+history;
-     runOnUiThread(()->{if(!closed)evidence.setText(result);});
+     }catch(IOException|RuntimeException invalid){history="STOP: журнал опыта не прошёл проверку";}
+     String result=history+"\n"+controller;
+     runOnUiThread(()->{
+      if(closed||!resumed||request!=journalRequest[0]||evidence.getVisibility()!=View.VISIBLE)return;
+      if(!selectedEpoch.equals(frameEpoch.token())||!selectedRom.equals(activeRomSha)){
+       evidence.setText("Игра сменилась. Открой журнал текущей игры заново.");return;
+      }
+      evidence.setText(result);
+     });
     });
    });
-   actionPanel.addView(journal);actionPanel.addView(evidence);
+   // Top of the existing disclosure, reachable without scrolling past lab controls.
+   actionPanel.addView(journal,0);actionPanel.addView(evidence,1);
   }
   LinearLayout compact=new LinearLayout(this);compact.setOrientation(LinearLayout.VERTICAL);
   LinearLayout selectionRow=new LinearLayout(this);
@@ -1813,6 +1833,7 @@ public final class NesEmulatorActivity extends Activity {
       (preflight.mapper()>=0?" · mapper "+preflight.mapper():""));
    return;
   }
+  if(journalEvidence!=null){journalEvidence.setVisibility(View.GONE);journalEvidence.setText("");}
   ++progressGeneration;progressBusy=false;progressVerifiedActions=0;
   if(!autoLaunchArmed)autoplayBatchesRemaining=0;
   activeRomBytes=rom.clone();
