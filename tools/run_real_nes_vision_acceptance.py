@@ -263,6 +263,40 @@ def wait_nes_label(label, seconds=20):
     raise RuntimeError('NES did not show '+label)
 
 
+def verified_visible_journal(labels, rows):
+    if not rows:raise ValueError('Cannot expect a result without verified real-game rows')
+    latest=rows[-1]
+    expected=(f"Журнал NES · подтверждённых ходов: {len(rows)}",
+              f"Последний ход: {latest['button']} · кадр {latest['afterFrame']}",
+              f"VOID LANCER · ИГРА · счёт {latest['gameAfter']['score']} · жизни {latest['gameAfter']['lives']}",
+              'Записи не используются для обучения модели.')
+    # Count and frame must end at a field boundary; 100 is not evidence for 10.
+    if not any(all(re.search(re.escape(value)+r'(?![0-9])',label) for value in expected) for label in labels):
+        raise ValueError('Journal UI did not show the actual current ROM count, last move and game state')
+    return dict(confirmedMoves=len(rows),lastButton=latest['button'],lastFrame=latest['afterFrame'],
+                score=latest['gameAfter']['score'],lives=latest['gameAfter']['lives'])
+
+
+def verify_visible_journal(journal, model_sha, phase):
+    rows=verified_generic_rows(journal,model_sha)
+    ui.tap_text('Открыть дополнительные настройки',swipes=0)
+    ui.tap_text('Состояние и опыт',swipes=0)
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        ui.wait_activity(ui.NES,seconds=3)
+        labels=[node.get('text','') for node in ET.fromstring(ui.dump_ui()).iter('node')]
+        if any('Журнал NES · подтверждённых ходов:' in label for label in labels):break
+        time.sleep(.25)
+    else:raise RuntimeError('No verified result appeared in visible journal: '+phase)
+    receipt=verified_visible_journal(labels,rows)
+    ui.tap_text('Состояние и опыт',swipes=0)
+    ui.tap_text('Скрыть дополнительные настройки',swipes=0)
+    if private_file(GAME_LEDGER,LEDGER_LIMIT)!=journal:
+        raise RuntimeError('Opening the historical journal changed the verified ledger')
+    print('REAL_ROM_PUBLIC_JOURNAL_PASS '+json.dumps(dict(phase=phase,**receipt)),flush=True)
+    return receipt
+
+
 def observe_saved_void_lancer(rom_sha,machine):
     if rom_sha!=ROM_SHA:raise ValueError('Manual check cannot interpret another ROM')
     mem=machine['cpu']['mem']
@@ -338,6 +372,7 @@ def verify_pocket_resume(old_pid, previous, before, model_sha, output):
     if private_file(GAME_LEDGER,LEDGER_LIMIT)!=before:
         raise RuntimeError('A stale move reached the ledger during Save')
     inference_before=private_file(INFERENCE_LEDGER,LEDGER_LIMIT)
+    journal_before=verify_visible_journal(before,model_sha,'BEFORE_RESTART')
     ui.adb('shell','am','force-stop',PACKAGE)
     dead=subprocess.run(['adb','shell','pidof',PACKAGE],capture_output=True,timeout=10)
     if dead.returncode!=1 or dead.stdout.strip() or dead.stderr.strip():
@@ -351,6 +386,8 @@ def verify_pocket_resume(old_pid, previous, before, model_sha, output):
     ui.tap_text('Игра',swipes=0)
     ui.tap_text('Продолжить сохранение',swipes=0)
     wait_nes_label('Сохранение загружено · кадр '+str(saved['frame']))
+    restored_journal=verify_visible_journal(before,model_sha,'AFTER_RESTART')
+    if restored_journal!=journal_before:raise RuntimeError('Restart changed the visible real-game history')
     if (private_file(GAME_LEDGER,LEDGER_LIMIT)!=before or
             private_file(INFERENCE_LEDGER,LEDGER_LIMIT)!=inference_before):
         raise RuntimeError('Restore ran a stale or automatic action without consent')
@@ -380,7 +417,8 @@ def verify_pocket_resume(old_pid, previous, before, model_sha, output):
     tool_log=ui.adb('shell','logcat','--pid='+pid,'-d','-s','LocalPilotTools:I','*:S')
     verified_tool_calls(tool_log,new_rows,model_sha)
     receipt=dict(**link,processRestarted=True,restoredWithoutAutoInput=True,
-                 oldLedgerPreserved=True,confirmedResumedMoves=len(new_rows),stopLedgerUnchanged=True)
+                 oldLedgerPreserved=True,confirmedResumedMoves=len(new_rows),stopLedgerUnchanged=True,
+                 publicJournalRestored=restored_journal)
     (output.parent/'real-game-resume.json').write_text(json.dumps(receipt,indent=2)+'\n')
     print('REAL_ROM_SAVE_RESUME_PASS '+json.dumps(receipt),flush=True)
     receipt['manualHandover']=verify_manual_after_stop(pid,new_rows[-1],stable,inference,output)

@@ -82,6 +82,19 @@ class PocketProfileTest(unittest.TestCase):
         mem[6]=1000
         with self.assertRaises(ValueError):game.observe_saved_void_lancer(game.ROM_SHA,machine)
 
+    def test_visible_journal_rejects_stale_records_and_non_journal_status_text(self):
+        rows=[{},dict(button='A',afterFrame=245,gameAfter=dict(score=100,lives=3))]
+        visible=('Журнал NES · подтверждённых ходов: 2\nПоследний ход: A · кадр 245\n'
+                 'VOID LANCER · ИГРА · счёт 100 · жизни 3 · этап 1\n'
+                 'Записи не используются для обучения модели.')
+        self.assertEqual(game.verified_visible_journal([visible],rows)['score'],100)
+        for old,new in (('ходов: 2','ходов: 20'),('кадр 245','кадр 2450'),
+                        ('счёт 100','счёт 0'),('жизни 3','жизни 30'),('VOID LANCER','другая игра')):
+            with self.subTest(field=old),self.assertRaises(ValueError):
+                game.verified_visible_journal([visible.replace(old,new)],rows)
+        with self.assertRaises(ValueError):
+            game.verified_visible_journal(visible.splitlines(),rows)
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)
