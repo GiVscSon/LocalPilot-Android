@@ -60,9 +60,12 @@ function arena(assets,rom){
    assert.equal(c.retroEnterVisionStepMode(),true);assert.equal(c.readActualGameState().split(",")[0],"1");
   }};
 }
-function paired(assets,rom,snapshot,vision){
+function verifyAssets(assets,rom){
  assert.equal(sha(rom),ROM_SHA);
  assert.equal(sha(fs.readFileSync(path.join(assets,"jsnes.min.cjs"))),"84946f0dae4bcf3b2dfebe84ad3bfeb1dbcb413bd9b1a69e1f45910a95fd7b41");
+}
+function paired(assets,rom,snapshot,vision){
+ verifyAssets(assets,rom);
  const first=vision[0];assert.ok(vision.length>=4&&vision.length<=16);
  assert.deepEqual([snapshot.frame,String(snapshot.hash>>>0)],[first.beforeFrame,first.beforeHash]);
  const cal=arena(assets,rom);cal.restore(snapshot);
@@ -108,3 +111,5 @@ if(require.main===module){
   console.log("PAIRED_CPU_REPLAY_SELF_TEST_PASS "+JSON.stringify(result.cpu.map(x=>[x.button,x.gameAfter.score])));
  }else console.log(JSON.stringify(result));
 }
+
+module.exports={arena,choose,ROM_SHA,HOLD,sha,verifyAssets};
