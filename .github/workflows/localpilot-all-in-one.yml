@@ -554,7 +554,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [pocket, qwen35, lfm350, lfm1200]
+        model: [pocket, qwen35, lfm350, lfm1200, lfmvl450]
     needs: unified-emulator-build
     runs-on: ubuntu-24.04
     timeout-minutes: 40

@@ -30,6 +30,7 @@ MODEL_PROFILES={
     'pocket':('taobao-mnn/MNN-Pocket-0.3B-GGUF','MNN-Pocket-0.3B-Instruct-Q4_1.gguf',
               '791b7e92fa790a5ca5bbd7604feb1ce1d2429d14',
               (191896672,'a281c127e388b16537fd3f5d31ab32d3f87739e6dc514ac1093c80d9eac8d097')),
+    'lfmvl450':bundled_profile('LiquidAI/LFM2.5-VL-450M-GGUF','LFM2.5-VL-450M-Q4_0.gguf'),
     'qwen35':bundled_profile('ggml-org/Qwen3.5-0.8B-GGUF','Qwen3.5-0.8B-Q4_0.gguf'),
     'lfm350':bundled_profile('LiquidAI/LFM2.5-350M-GGUF','LFM2.5-350M-Q4_0.gguf'),
     # Reviewed on-demand pin; does not add weights to the bundled APK budget.
@@ -38,11 +39,14 @@ MODEL_PROFILES={
                (695751488,'2ea801949d760cdf1a2cc04a54262c22c3c0c54f0769d57760c9adeb0e59233f')),
 }
 
+PROJECTOR = "mmproj-LFM2.5-VL-450m-Q8_0.gguf"
+
 def select_model(profile):
     global MODEL_PROFILE,REPO,MODEL,REVISION,FILES
     REPO,MODEL,REVISION,spec=MODEL_PROFILES[profile]
     MODEL_PROFILE=profile
     FILES={MODEL:spec}
+    if profile=="lfmvl450":FILES[PROJECTOR]=models.PINNED_FILES[PROJECTOR]
 
 select_model('qwen35')
 ROM='VOID-LANCER-v1.0.0.nes'
@@ -55,7 +59,7 @@ LEDGER_LIMIT=262144
 def prepare(directory):
     directory.mkdir(parents=True,exist_ok=True)
     revision=REVISION
-    for name in (MODEL,):
+    for name in FILES:
         size,digest=FILES[name];path=directory/name
         if path.is_file() and path.stat().st_size==size and hashlib.sha256(path.read_bytes()).hexdigest()==digest:continue
         with models.get(models.BASE+'/'+REPO+'/resolve/'+revision+'/'+name) as source,path.open('wb') as out:
@@ -170,6 +174,7 @@ def verified_tool_calls(raw,rows,model_sha):
 def verified_controller_settings(raw,profile,minimum_calls):
     expected={
         'pocket':('REQUESTED',0.0,20,0.8,1.18,0.0),
+        'lfmvl450':('REQUESTED',0.0,20,0.8,1.18,0.0),
         'qwen35':('QWEN35_TEXT',1.0,20,1.0,1.0,2.0),
         'lfm350':('LFM2_TEXT',0.1,50,1.0,1.05,0.0),
         'lfm1200':('LFM2_TEXT',0.1,50,1.0,1.05,0.0),
@@ -182,15 +187,27 @@ def verified_controller_settings(raw,profile,minimum_calls):
         records.append(dict(profile=name,temperature=float(temp),topK=int(top_k),topP=float(top_p),repeat=float(repeat),presence=float(presence),seed=int(seed)))
     if minimum_calls<1 or len(records)<minimum_calls:
         raise ValueError('Missing actual native sampling calls')
-    if profile=='pocket':
+    if profile in ('pocket','lfmvl450'):
         # Native greedy decoding has no stochastic seed. Seed=0 is a truthful
         # receipt, not 3 independent RNG streams; model snapshots still differ.
         greedy=re.findall(r'controller_sampler=REQUESTED [^\n]*seed=0 greedy=1',raw)
         if len(greedy)<minimum_calls or any(x['seed']!=0 for x in records):
-            raise ValueError('Missing actual Pocket greedy sampling receipts')
+            raise ValueError('Missing actual greedy controller sampling receipts')
     elif len({x['seed'] for x in records})!=len(records):
         raise ValueError('Replayed stochastic sampling seed')
     return records
+
+def verify_game_pixels(observation,native,rows):
+    actual=re.findall(r'profile=(\w+) frame=(\d+) hash=(\d+)',observation)
+    if not actual or any(profile!='GAME_PIXELS' for profile,_,_ in actual):
+        raise ValueError('Observed model input is not exclusively the GAME_PIXELS route')
+    for row in rows:
+        if actual.count(('GAME_PIXELS',str(row['beforeFrame']),row['beforeHash']))!=1:
+            raise ValueError('Vision observation is missing the exact game frame or hash')
+    prefill=re.findall(r'phase=vision_prefill event=end elapsed_ms=(\d+)',native)
+    if not rows or len(prefill)<len(rows):
+        raise ValueError('Missing actual image prefill timings for committed moves')
+    return [int(value) for value in prefill]
 
 def exact_stop_phases(raw,frame,frame_hash):
     rows=re.findall(r'phase=(REQUESTED|FINISHED) frame=(\d+) hash=(\d+)(?=\s|$)',raw)
@@ -488,7 +505,7 @@ def verify(apk,directory,output,attempt=None):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
     output.parent.mkdir(parents=True,exist_ok=True)
-    for name in (MODEL,):
+    for name in FILES:
         size,digest=FILES[name]
         path=directory/name
         if path.stat().st_size!=size or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise RuntimeError('Local model identity mismatch')
@@ -500,6 +517,8 @@ def verify(apk,directory,output,attempt=None):
     attempt.update(modelProfile=MODEL_PROFILE,modelRepository=REPO,modelRevision=REVISION,sourceSha=source,apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                    modelSha256=FILES[MODEL][1],romSha256=ROM_SHA,androidApi=api,abi=abi,
                    evidenceType='EMULATOR_ANDROID',physicalDevice=False)
+    vision=MODEL_PROFILE=='lfmvl450'
+    if vision:attempt['projectorSha256']=FILES[PROJECTOR][1]
     (output.parent/'attempt-identity.json').write_text(json.dumps(attempt,indent=2)+'\n')
     command('adb','install',str(apk),timeout=120)
     ui.adb('shell','am','start','-W','-n',PACKAGE+'/'+ui.MAIN);ui.wait_activity(ui.MAIN)
@@ -514,6 +533,9 @@ def verify(apk,directory,output,attempt=None):
     if ui.target_bounds(ui.dump_ui(),'Ручное') is None:raise RuntimeError('Manual control handover is missing')
     model_fixture_name='LOCALPILOT_CI_ONLY_GAME_MODEL.gguf'
     import_picker_file(directory/MODEL,FILES[MODEL][1],model_fixture_name,output)
+    if vision:
+        import_picker_file(directory/PROJECTOR,FILES[PROJECTOR][1],
+                           'LOCALPILOT_CI_ONLY_GAME_MMPROJ.gguf',output,projector=True)
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Привязать выбранный GGUF к NES',swipes=0)
     model_controls=verify_pocket_model_controls(app_pid,FILES[MODEL][1],model_fixture_name,output) if MODEL_PROFILE=='pocket' else None
     ui.tap_text('Управление моделями NES',swipes=0);ui.tap_text('Бюджет GGUF:',swipes=0)
@@ -568,17 +590,23 @@ def verify(apk,directory,output,attempt=None):
     native_sampling=verified_controller_settings(native_settings,MODEL_PROFILE,len(rows))
     tool_log=ui.adb('shell','logcat','-d','-s','LocalPilotTools:I','*:S')
     tool_calls=verified_tool_calls(tool_log,rows,FILES[MODEL][1])
+    pixel_timings=None
+    if vision:
+        observations=ui.adb('shell','logcat','-d','-s','LocalPilotObservation:I','*:S')
+        pixel_timings=verify_game_pixels(observations,native_settings,rows)
+        (output.parent/'vision-prefill-evidence.log').write_text(observations+'\n'+native_settings)
     (output.parent/'model-tool-invocations.log').write_text(tool_log)
     (output.parent/'native-controller-settings.log').write_text('\n'.join(line for line in native_settings.splitlines() if 'controller_sampler=' in line)+'\n')
     resume=verify_pocket_resume(app_pid,rows[-1],raw,FILES[MODEL][1],output) if MODEL_PROFILE=='pocket' else None
     report=dict(result='REAL_ROM_GGUF_GAME_PROGRESS_PASS',modelProfile=MODEL_PROFILE,modelRepository=REPO,modelRevision=REVISION,sourceSha=source,
                 apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),romSha256=ROM_SHA,
-                modelSha256=FILES[MODEL][1],modelKind='TEXT_GGUF_WITH_VERIFIED_GAME_RAM',
+                modelSha256=FILES[MODEL][1],modelKind='VISION_GGUF_WITH_NES_RGB_AND_PHASE_GUARD' if vision else 'TEXT_GGUF_WITH_VERIFIED_GAME_RAM',
+                projectorSha256=FILES[PROJECTOR][1] if vision else None,visionPrefillMs=pixel_timings,
                 transitions=rows,inferenceCallsForModel=calls,nativeSamplingStarted=native_sampling,modelToolCalls=tool_calls,exactModelActionAndFrameMatch=True,semanticGameControlVerified=True,
                 realScoreBefore=rows[0]['gameBefore']['score'],realScoreAfter=rows[-1]['gameAfter']['score'],
                 gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
                 inFlightStop=inflight_stop,saveResume=resume,modelControls=model_controls,
-                modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='VERIFIED_ROM_RAM',visionInferencePerformed=False,
+                modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='NES_RGB_WITH_PHASE_GUARD' if vision else 'VERIFIED_ROM_RAM',visionInferencePerformed=vision,
                 currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)
     output.write_text(json.dumps(report,indent=2)+'\n');print('REAL_ROM_GGUF_GAME_PROGRESS_PASS '+json.dumps(report))

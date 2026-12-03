@@ -1574,10 +1574,13 @@ public final class NesEmulatorActivity extends Activity {
    int x=-1,y=-1;
    if(task!=null&&task.token.equals(token)&&task.epoch.equals(frameEpoch.token())){x=task.x;y=task.y;}
    final NesModelHost.Observation observation;
-   try{observation=new NesModelHost.Observation(ticket,homebrewRom?pinnedHomebrewRomSha:activeRomSha,host.nesBoundModel(),
-     homebrewRom?x:-1,homebrewRom?y:-1,png,homebrewRom?NesModelHost.TaskProfile.HOMEBREW_RAM:
-       VoidLancerGameState.ROM_SHA.equals(activeRomSha)?NesModelHost.TaskProfile.GAME_RAM:NesModelHost.TaskProfile.VISION_EXPLORATION,
-     real!=null&&real.token().equals(token)&&real.epoch().equals(frameEpoch.token())?real.state():null);}
+   try{
+    var binding=host.nesBoundModel();
+    var profile=NesModelHost.taskProfile(homebrewRom,activeRomSha,binding!=null&&host.nesVisionModel(binding));
+    observation=new NesModelHost.Observation(ticket,homebrewRom?pinnedHomebrewRomSha:activeRomSha,binding,
+     homebrewRom?x:-1,homebrewRom?y:-1,png,profile,
+     real!=null&&real.token().equals(token)&&real.epoch().equals(frameEpoch.token())?real.state():null);
+   }
    catch(IllegalArgumentException invalid){stopCpuExperiment("STOP: контракт наблюдения модели недопустим");return;}
    if(VoidLancerGameState.ROM_SHA.equals(activeRomSha)&&observation.game()==null){
     stopCpuExperiment("STOP: не получено состояние настоящей VOID LANCER");return;

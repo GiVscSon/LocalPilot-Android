@@ -107,6 +107,17 @@ class PocketProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.verified_bound_model(visible.splitlines(),sha)
 
+    def test_vision_needs_exact_pixel_routes_and_native_prefill(self):
+        rows=[dict(beforeFrame=15,beforeHash="123"),dict(beforeFrame=31,beforeHash="456")]
+        pixels="profile=GAME_PIXELS frame=15 hash=123\nprofile=GAME_PIXELS frame=31 hash=456"
+        timing="phase=vision_prefill event=end elapsed_ms=200\n"*2
+        self.assertEqual(game.verify_game_pixels(pixels,timing,rows),[200,200])
+        for observation,native in ((pixels.replace("GAME_PIXELS","GAME_RAM",1),timing),
+                                   (pixels.replace("456","999"),timing),(pixels,""),
+                                   (pixels,timing.replace("event=end","event=begin"))):
+            with self.assertRaises(ValueError):
+                game.verify_game_pixels(observation,native,rows)
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)

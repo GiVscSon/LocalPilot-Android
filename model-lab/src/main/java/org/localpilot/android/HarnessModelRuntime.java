@@ -196,7 +196,9 @@ public final class HarnessModelRuntime {
    call.model=model;phase(call,"VERIFYING");
    boolean generic=call.observation.profile()!=NesModelHost.TaskProfile.HOMEBREW_RAM;
    boolean gameRam=call.observation.profile()==NesModelHost.TaskProfile.GAME_RAM;
-   if(generic&&!gameRam&&!model.vision()){finish(call,NesModelHost.Status.UNAVAILABLE,null,0);return;}
+   boolean gamePixels=call.observation.profile()==NesModelHost.TaskProfile.GAME_PIXELS;
+   // Refuse a changed pairing rather than silently switching a real game's decision input.
+   if(generic&&model.vision()!=(!gameRam)){finish(call,NesModelHost.Status.UNAVAILABLE,null,0);return;}
    File weights=store.modelFile(model);
    byte[] png=call.observation.png();byte[] pixels=null;
    File projector=null;
@@ -216,7 +218,7 @@ public final class HarnessModelRuntime {
      }
     }finally{bitmap.recycle();}
    }
-   String history=generic?ConsoleExperienceMemory.genericContext(application.getFilesDir().toPath(),call.observation.romSha256(),model.id,model.modelSha):
+   String history=gamePixels?"":generic?ConsoleExperienceMemory.genericContext(application.getFilesDir().toPath(),call.observation.romSha256(),model.id,model.modelSha):
     ConsoleExperienceMemory.context(application.getFilesDir().toPath(),model.id,model.modelSha);
    var t=call.observation.ticket();
    String observation=(gameRam?"VERIFIED ROM GAME STATE: this request uses RAM text, not image inference. ":projector==null?"TEXT ONLY: no image understanding. ":"Verified NES RGB attached. ")+
@@ -227,6 +229,9 @@ public final class HarnessModelRuntime {
     (generic?"Choose one available NES tool for the visible game. ":"Choose one allowed BUTTON for rightward progress without crossing a RAM edge. ")+
     "Input ACK is not a reward. "+history;
    if(gameRam)observation=NesDecisionExperiment.productionPrompt(call.observation.game(),history,model.modelSha);
+   if(gamePixels)observation="Use the attached NES screenshot to choose one action in VOID LANCER. "+
+    "Fire A when safe; B spends a limited bomb. Use agent_stop if uncertain. No game RAM or history is supplied. "+
+    "The available tools are limited to the verified phase.";
    if(call.experiment!=null)observation=call.experiment.prompt(call.observation.game(),history);
    final String modelObservation=observation.substring(0,Math.min(900,observation.length()));
    call.prompt=modelObservation;
@@ -240,7 +245,7 @@ public final class HarnessModelRuntime {
       android.util.Log.i("LocalPilotObservation","profile="+call.observation.profile()+" frame="+t.frame+
        " hash="+Integer.toUnsignedString(t.hash)+" gameControls="+t.gameControls+
        " game="+(call.observation.game()==null?"UNKNOWN":call.observation.game().wire()));
-     phase(call,gameRam?"GAME_RAM_INFERENCE":"INFERENCING");
+     phase(call,gameRam?"GAME_RAM_INFERENCE":gamePixels?"GAME_PIXELS_INFERENCE":"INFERENCING");
      if(call.experiment==null)runtime.proposeNesTools(weights,mmproj,modelObservation,rgb,NesFrameTransfer.WIDTH,NesFrameTransfer.HEIGHT,0,NesAgentTools.scope(generic&&t.gameControls,call.observation.game()),
        (answer,elapsed)->completed(call,answer,elapsed));
      else runtime.proposeNesExperiment(weights,modelObservation,NesAgentTools.scope(true,call.observation.game()),call.experiment.phaseGrammar(),call.seed,
