@@ -76,4 +76,19 @@ class SingleNativeHarnessConsole(unittest.TestCase):
   self.assertIn('tap_text("Открыть ModelLab")',script)
   self.assertIn('wait_activity(NES)',script)
 
+ def test_public_agent_start_releases_failed_request_and_ignores_stale_callback(self):
+  route=self.nes.split('private void requestAiObservation(){',1)[1].split('private void requestFrozenAiObservation(){',1)[0]
+  self.assertIn('if(genericVisionEpisode)stopCpuExperiment(',route)
+  cb=route.split('result->{',1)[1]
+  self.assertLess(cb.index('launchGeneration!=experimentGeneration'),cb.index('stopCpuExperiment('))
+  self.assertIn('realGameLaunch||!aiFrozen',cb)
+  stop=self.nes.split('private void stopCpuExperiment(',1)[1].split('private ',1)[0]
+  self.assertIn('autoGgufRemaining=0',stop)
+  self.assertIn('genericVisionEpisode=false',stop)
+  self.assertIn('cancelDirectInference()',stop)
+
+ def test_compact_game_and_agent_rejections_report_visible_feedback(self):
+  self.assertIn('VOID LANCER уже загружается',self.nes)
+  self.assertIn('Модель ещё не выбрана',self.nes)
+
 if __name__=="__main__":unittest.main()
