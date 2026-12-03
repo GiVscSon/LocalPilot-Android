@@ -43,6 +43,23 @@ class PocketProfileTest(unittest.TestCase):
         self.assertEqual(game.exact_stop_phases(raw,95,'1000'),['FINISHED'])
         self.assertEqual(game.exact_stop_phases(raw,94,'100'),[])
 
+    def test_resume_requires_exact_saved_real_game_boundary(self):
+        saved=dict(romSha256=game.ROM_SHA,frame=228,hash=-1,saveSha256='b'*64)
+        state=dict(state=1,score=100)
+        previous=dict(epoch='1',modelId='pocket',afterFrame=228,afterHash='4294967295',gameAfter=state)
+        resumed=dict(epoch='2',modelId='pocket',beforeFrame=228,beforeHash='4294967295',gameBefore=state)
+        self.assertEqual(game.verified_resume_link(saved,previous,resumed)['score'],100)
+        for changes in (dict(beforeFrame=15),dict(beforeHash='117'),dict(epoch='1'),
+                        dict(modelId='other'),dict(gameBefore=dict(state=1,score=0)),
+                        dict(gameBefore=dict(state=0,score=100))):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                game.verified_resume_link(saved,previous,dict(resumed,**changes))
+        for changes in (dict(romSha256='a'*64),dict(frame=212),dict(hash=0)):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                game.verified_resume_link(dict(saved,**changes),previous,resumed)
+        with self.assertRaises(ValueError):
+            game.verified_resume_link(saved,previous,dict(resumed,gameBefore=dict(state=0,score=100)))
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)

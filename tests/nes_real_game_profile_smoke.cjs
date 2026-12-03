@@ -64,15 +64,24 @@ assert.ok(four.after[1]<four.before[1]&&four.after[2]<four.before[2],"four-butto
 assert.ok(four.after[4]<four.before[4],"four-button chord uses the actual limited bomb");
 assert.equal(vm.runInContext("gamepadLatch.down.size",page),0,"all four components release at the frame boundary");
 assertActualGeometry();
-// Restore an actual game into a fresh core/epoch. Saved data carries no profile/lease.
+// Save after real STOP and restore into a fresh core/epoch. No profile/lease persists.
+const actualBeforeSave=context.readActualGameState();
+assert.equal(context.retroCancelAgent(),true);
+assert.equal(context.retroFreezeForSave().session,selectedSession);
 const saved=context.retroSaveState();assert.ok(saved);
+const transitionsBeforeRestore=events.length;
 assert.equal(context.retroLoadRom(raw.toString('base64'),false,false,"777"),true);
 selectedSession="778";
-assert.equal(context.retroRestoreState(saved,"777",selectedSession).session,selectedSession);
+const restored=context.retroRestoreState(saved,"777",selectedSession);
+assert.deepEqual([restored.session,restored.frame,restored.hash],[selectedSession,saved.frame,saved.hash]);
 lease={session:selectedSession,nonce:"s".repeat(22)};
 assert.equal(context.retroAiStep("A",16,lease.nonce),false,"saved game cannot restore input authority");
+assert.equal(events.length,transitionsBeforeRestore,"restore does not complete an action");
 assert.equal(context.retroEnterVisionStepMode(),true,"native profile must be selected again after restore");
-step("A");assertActualGeometry();
+assert.equal(context.readActualGameState(),actualBeforeSave,"matching pixels alone cannot prove restored RAM");
+const resumed=step("A");assertActualGeometry();
+assert.equal(resumed.start,saved.frame,"first authorized action starts from the saved game");
+assert.equal(resumed.before.join(","),actualBeforeSave);
 // Inactive object arrays can retain old coordinates. They must never become targets.
 vm.runInContext("for(let i=0;i<6;i++){nes.cpu.mem[0x300+i]=0;nes.cpu.mem[0x308+i]=200;} for(let i=0;i<8;i++){nes.cpu.mem[0x368+i]=255;nes.cpu.mem[0x360+i]=100;}",page);
 assert.deepEqual(context.readActualGameState().split(',').map(Number).slice(10),[-1,-1,-1,-1]);
