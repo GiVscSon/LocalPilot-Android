@@ -17,6 +17,8 @@ on:
       - 'shared/src/main/java/org/localpilot/shared/NesSaveStore.java'
       - 'tests/ExportHomebrewNes.java'
       - '.github/workflows/nes-runtime.yml'
+      - 'tests/nes_cpu_checkpoint_matrix.cjs'
+      - 'tests/nes_paired_cpu_baseline.cjs'
       - 'model-lab/**'
       - 'shared/src/main/java/org/localpilot/shared/NesTrial.java'
       - 'tests/NesBridgeVerify.java'
@@ -61,6 +63,8 @@ on:
       - 'shared/src/main/java/org/localpilot/shared/NesSaveStore.java'
       - 'tests/ExportHomebrewNes.java'
       - '.github/workflows/nes-runtime.yml'
+      - 'tests/nes_cpu_checkpoint_matrix.cjs'
+      - 'tests/nes_paired_cpu_baseline.cjs'
       - 'model-lab/**'
       - 'shared/src/main/java/org/localpilot/shared/NesTrial.java'
       - 'tests/NesBridgeVerify.java'
@@ -298,6 +302,20 @@ jobs:
             shared/src/main/java/org/localpilot/shared/NesFrameTransfer.java \
             tests/NesFrameTransferVerify.java
           java -cp build/nes-runtime NesFrameTransferVerify
+      - name: Compare fast CPU rules across pinned public VOID LANCER checkpoints
+        run: |
+          set -euo pipefail
+          mkdir -p build/nes-cpu-matrix
+          cp build/test-core/package/dist/jsnes.min.js build/nes-cpu-matrix/jsnes.min.cjs
+          cp game-lab/src/main/assets/nes/index.html game-lab/src/main/assets/nes/latched-buttons.js build/nes-cpu-matrix/
+          python3 tools/verify_public_nes.py build/nes-cpu-matrix/void-lancer.nes
+          node tests/nes_cpu_checkpoint_matrix.cjs build/nes-cpu-matrix build/nes-cpu-matrix/void-lancer.nes build/nes-cpu-matrix/report.json
+      - name: Upload CPU comparison report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: NES-CPU-Development-Matrix-${{ github.sha }}
+          retention-days: 14
+          path: build/nes-cpu-matrix/report.json
       - name: Store proof from both emulated CPU and Java contract
         if: success()
         uses: actions/upload-artifact@v4
