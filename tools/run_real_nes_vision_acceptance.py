@@ -338,6 +338,56 @@ def verified_manual_move(previous, saved, ack):
                 beforeX=before['x'],afterX=after['x'],savedFrame=saved['frame'])
 
 
+def verified_manual_checkpoint(saved, start_receipt):
+    epoch,start,end,digest=start_receipt
+    start,end=int(start),int(end)
+    digest=int(digest)
+    game=saved['observation']
+    if (saved['romSha256']!=ROM_SHA or not epoch.isdigit() or
+            not 0<=start<end<=saved['frame'] or end-start<15 or digest==0 or
+            (saved['hash'] & 0xffffffff)==0 or game['state']!=1 or game['lives']<1):
+        raise ValueError('Manual START did not produce a verified playing checkpoint')
+    return dict(epoch=epoch,manualStartFrame=start,manualEndFrame=end,
+                frame=saved['frame'],frameHash=str(saved['hash']&0xffffffff),
+                lives=game['lives'],x=game['x'],y=game['y'],romSha256=ROM_SHA)
+
+
+def verify_gameplay_checkpoint_entry(proof,row):
+    if ((row['epoch'],row['beforeFrame'],row['beforeHash'])!=
+            (proof['epoch'],proof['frame'],proof['frameHash']) or
+            row['gameBefore']['state']!=1 or row['button']=='START'):
+        raise ValueError('First model action did not consume the exact saved playing frame')
+
+
+def start_game_manually_for_vision(pid,output):
+    require_model_controls_idle(pid)
+    xml=ui.dump_ui()
+    points=[ui.target_bounds(xml,label) for label in ('NES START button','Сохранить')]
+    if any(point is None for point in points):raise RuntimeError('Missing visible START or Save')
+    button,save=([str(value) for value in point] for point in points)
+    prefix=('shell','logcat','--pid='+pid,'-d','-s','LocalPilotManual:I','*:S')
+
+    def manual_start_receipts():
+        return re.findall(r'epoch=(\d+) button=START before=(\d+) after=(\d+) hash=(\d+)',ui.adb(*prefix))
+
+    if manual_start_receipts():raise RuntimeError('Expected no previous manual START')
+    ui.adb('shell','input','swipe',*button,*button,'450')
+    deadline=time.monotonic()+3
+    while time.monotonic()<deadline:
+        seen=manual_start_receipts()
+        if seen:break
+        time.sleep(.1)
+    if len(seen)!=1:raise RuntimeError('Expected one completed visible START')
+    ui.adb('shell','input','tap',*save)
+    wait_nes_label('Прогресс сохранён · NES кадр')
+    saved=checkpoint(observe_machine=observe_saved_void_lancer)
+    proof=verified_manual_checkpoint(saved,seen[0])
+    require_model_controls_idle(pid)
+    (output.parent/'vision-playing-checkpoint.json').write_text(json.dumps(proof,indent=2)+'\n')
+    print('VISION_MANUAL_GAMEPLAY_CHECKPOINT_PASS '+json.dumps(proof),flush=True)
+    return proof
+
+
 def verify_manual_after_stop(pid, previous, journal, old_inference, output):
     # Collect trusted control coordinates while frozen so UI dumping does not
     # consume the live game's timing window between handover and the real touch.
@@ -472,7 +522,7 @@ def require_model_controls_idle(pid):
         raise RuntimeError('Model controls created gameplay or inference history before Agent')
     logs=ui.adb('shell','logcat','--pid='+pid,'-d','-s',
                 'LocalPilotNative:I','LocalPilotTools:I','LocalPilotObservation:I','*:S')
-    if any(tag in logs for tag in ('phase=model_prepare','controller_sampler=','chosen=','profile=GAME_RAM')):
+    if any(tag in logs for tag in ('phase=model_prepare','controller_sampler=','chosen=','profile=GAME_RAM','profile=GAME_PIXELS')):
         raise RuntimeError('Model controls initiated game observation or inference before Agent')
 
 
@@ -501,7 +551,7 @@ def verify_pocket_model_controls(pid, model_sha, filename, output):
     return receipt
 
 
-def verify(apk,directory,output,attempt=None):
+def verify(apk,directory,output,attempt=None,entry="model-from-title"):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -519,6 +569,7 @@ def verify(apk,directory,output,attempt=None):
                    evidenceType='EMULATOR_ANDROID',physicalDevice=False)
     vision=MODEL_PROFILE=='lfmvl450'
     if vision:attempt['projectorSha256']=FILES[PROJECTOR][1]
+    attempt['entry']=entry
     (output.parent/'attempt-identity.json').write_text(json.dumps(attempt,indent=2)+'\n')
     command('adb','install',str(apk),timeout=120)
     ui.adb('shell','am','start','-W','-n',PACKAGE+'/'+ui.MAIN);ui.wait_activity(ui.MAIN)
@@ -551,6 +602,8 @@ def verify(apk,directory,output,attempt=None):
     ui.tap_text('Игра',swipes=0);ui.tap_text('Открыть .nes',swipes=0)
     picker_select_fixture('LOCALPILOT_CI_ONLY_VOIDLANCER.nes');ui.wait_activity(ui.NES)
     if MODEL_PROFILE=='pocket':require_model_controls_idle(app_pid)
+    if entry=='manual-checkpoint' and not vision:raise RuntimeError('Manual checkpoint is reserved for vision diagnosis')
+    gameplay_checkpoint=start_game_manually_for_vision(app_pid,output) if entry=='manual-checkpoint' else None
     ui.tap_text('Запустить выбранного агента NES',swipes=0)
     deadline=time.monotonic()+16*120+45;rows=[]
     while time.monotonic()<deadline:
@@ -558,6 +611,7 @@ def verify(apk,directory,output,attempt=None):
         try:
             raw=private_file('files/console-ai-user-rom-v1.log',262144)
             rows=verified_generic_rows(raw,FILES[MODEL][1])
+            if gameplay_checkpoint and rows:verify_gameplay_checkpoint_entry(gameplay_checkpoint,rows[0])
             (output.parent/'real-game-transitions.log').write_bytes(raw)
             inference=private_file('files/harness-model-execution-v1.log',262144)
             calls=correlate_inference(inference,rows,FILES[MODEL][1])
@@ -576,7 +630,7 @@ def verify(apk,directory,output,attempt=None):
         time.sleep(.5)
     else:raise RuntimeError('Real game did not confirm model-driven score/kill progress')
     started_by_model=any(row['button']=='START' and row['gameBefore']['state']==0 and row['gameAfter']['state']==1 for row in rows)
-    if not started_by_model:raise RuntimeError('Real game did not start through a correlated model START')
+    if not gameplay_checkpoint and not started_by_model:raise RuntimeError('Real game did not start through a correlated model START')
     if not any(row['semanticControl'] and row['gameBefore']['state']==1 and row['gameAfter']['state']==1 for row in rows):
         raise RuntimeError('Frames changed but ship movement, firing or bomb use was not confirmed')
     inflight_stop=None
@@ -607,7 +661,7 @@ def verify(apk,directory,output,attempt=None):
                 gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
                 inFlightStop=inflight_stop,saveResume=resume,modelControls=model_controls,
                 modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='NES_RGB_WITH_PHASE_GUARD' if vision else 'VERIFIED_ROM_RAM',visionInferencePerformed=vision,
-                currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
+                currentRomPreserved=True,gameStartedByModel=started_by_model,manualGameplayCheckpoint=gameplay_checkpoint,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)
     output.write_text(json.dumps(report,indent=2)+'\n');print('REAL_ROM_GGUF_GAME_PROGRESS_PASS '+json.dumps(report))
 
@@ -616,12 +670,13 @@ if __name__=='__main__':
     p.add_argument('--directory',type=Path,default=Path('build/real-nes-vision'))
     p.add_argument('--apk',type=Path);p.add_argument('--output',type=Path,default=Path('real-nes-evidence/report.json'))
     p.add_argument('--model-profile',choices=sorted(MODEL_PROFILES),default='qwen35')
+    p.add_argument('--entry',choices=['model-from-title','manual-checkpoint'],default='model-from-title')
     a=p.parse_args()
     select_model(a.model_profile)
     if a.mode=='prepare':prepare(a.directory)
     else:
         attempt={}
-        try:verify(a.apk,a.directory,a.output,attempt)
+        try:verify(a.apk,a.directory,a.output,attempt,a.entry)
         except Exception as error:
             a.output.parent.mkdir(parents=True,exist_ok=True)
             a.output.write_text(json.dumps(dict(result='FAIL',error=str(error)[:1800],attemptIdentity=attempt,educationalScene=False if attempt.get('romSha256')==ROM_SHA else None,releaseReady=False))+'\n')

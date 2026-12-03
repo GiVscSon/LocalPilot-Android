@@ -118,6 +118,22 @@ class PocketProfileTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 game.verify_game_pixels(observation,native,rows)
 
+    def test_manual_gameplay_checkpoint_not_counted_as_model_start(self):
+        saved=dict(romSha256=game.ROM_SHA,frame=94,hash=-14,
+                   observation=dict(state=1,x=120,y=200,lives=3))
+        proof=game.verified_manual_checkpoint(saved,("2000","60","90","1234"))
+        row=dict(epoch="2000",beforeFrame=94,beforeHash=str((-14)&0xffffffff),
+                 gameBefore=dict(state=1),button="A")
+        game.verify_gameplay_checkpoint_entry(proof,row)
+        for override in (dict(beforeFrame=95),dict(beforeHash="1234"),
+                         dict(epoch="2001"),dict(button="START"),dict(gameBefore=dict(state=0))):
+            with self.assertRaises(ValueError):
+                game.verify_gameplay_checkpoint_entry(proof,dict(row,**override))
+        for override in (dict(romSha256="a"*64),dict(hash=0),dict(frame=89),
+                         dict(observation=dict(state=0,x=0,y=0,lives=0))):
+            with self.assertRaises(ValueError):
+                game.verified_manual_checkpoint(dict(saved,**override),("2000","60","90","1234"))
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)
