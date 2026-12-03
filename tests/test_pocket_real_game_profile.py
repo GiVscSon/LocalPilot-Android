@@ -60,6 +60,28 @@ class PocketProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.verified_resume_link(saved,previous,dict(resumed,gameBefore=dict(state=0,score=100)))
 
+    def test_manual_handover_requires_direction_ram_and_current_epoch(self):
+        before=dict(epoch='2',afterFrame=229,afterHash='44',gameAfter=dict(state=1,x=120,lives=3))
+        saved=dict(romSha256=game.ROM_SHA,frame=277,hash=-50,observation=dict(state=1,x=103,lives=3))
+        ack=('2','LEFT','234','265','155')
+        self.assertEqual(game.verified_manual_move(before,saved,ack)['afterX'],103)
+        for invalid in (('1',*ack[1:]),(ack[0],'RIGHT',*ack[2:]),(*ack[:3],'240','155'),
+                        (*ack[:3],'300','155'),(*ack[:4],'0')):
+            with self.subTest(ack=invalid),self.assertRaises(ValueError):
+                game.verified_manual_move(before,saved,invalid)
+        for observation in (dict(state=1,x=120,lives=3),dict(state=0,x=103,lives=3),dict(state=1,x=103,lives=2)):
+            with self.subTest(observation=observation),self.assertRaises(ValueError):
+                game.verified_manual_move(before,dict(saved,observation=observation),ack)
+
+    def test_manual_ram_requires_exact_rom_and_bounded_values(self):
+        mem=[0]*16
+        for offset,value in ((0,1),(6,103),(7,200),(10,3)):mem[offset]=value
+        machine=dict(cpu=dict(mem=mem))
+        self.assertEqual(game.observe_saved_void_lancer(game.ROM_SHA,machine),dict(state=1,x=103,y=200,lives=3))
+        with self.assertRaises(ValueError):game.observe_saved_void_lancer('a'*64,machine)
+        mem[6]=1000
+        with self.assertRaises(ValueError):game.observe_saved_void_lancer(game.ROM_SHA,machine)
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)
