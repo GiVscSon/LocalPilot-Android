@@ -75,9 +75,25 @@ def verified_generic_rows(raw, model_sha):
         if hashlib.sha256(trial.encode()).hexdigest()!=inner:raise ValueError('Trial checksum')
         p=trial.split('|')
         if len(p)!=9 or p[2]!='USER_ROM' or not valid_game_button(p[3]) or int(p[5])-int(p[4])!=16:raise ValueError('Wrong real-game step')
-        result.append(dict(button=p[3],beforeFrame=int(p[4]),afterFrame=int(p[5]),beforeHash=p[6],afterHash=p[7],status=p[8],
+        result.append(dict(epoch=parts[2],modelId=parts[3],button=p[3],beforeFrame=int(p[4]),afterFrame=int(p[5]),beforeHash=p[6],afterHash=p[7],status=p[8],
                            gameBefore=before,gameAfter=after,semanticControl=confirms_control(p[3],before,after)))
     return result
+
+def verified_feedback_links(rows):
+    """One uninterrupted stepped episode: the next decision consumes the prior result."""
+    if len(rows)<2:raise ValueError('Feedback requires at least two verified transitions')
+    links=[]
+    for previous,current in zip(rows,rows[1:]):
+        if (not previous['epoch'] or previous['epoch']!=current['epoch'] or
+                not previous['modelId'] or previous['modelId']!=current['modelId']):
+            raise ValueError('Feedback changed game session or imported model')
+        if (previous['afterFrame']!=current['beforeFrame'] or
+                int(previous['afterHash'])==0 or previous['afterHash']!=current['beforeHash'] or
+                previous['gameAfter']!=current['gameBefore']):
+            raise ValueError('Feedback break after frame '+str(previous['afterFrame'])+
+                             ': next decision did not consume previous result')
+        links.append(dict(frame=current['beforeFrame'],frameHash=current['beforeHash']))
+    return links
 
 def parse_game_state(text):
     values=[int(x) for x in text.split(',')]
@@ -123,12 +139,12 @@ def correlate_inference(raw, rows, model_sha):
         if len(p)!=8 or p[0]!='NES_MODEL_INFERENCE_V1':raise ValueError('Inference schema')
         elapsed=int(p[5])
         if elapsed<0:raise ValueError('Invalid measured inference duration')
-        if p[2]==model_sha:calls.append((int(p[3]),p[4],p[6],elapsed))
+        if p[2]==model_sha:calls.append((p[1],int(p[3]),p[4],p[6],elapsed))
     for row in rows:
-        matches=[c for c in calls if c[:3]==(row['beforeFrame'],row['beforeHash'],row['button'])]
+        matches=[c for c in calls if c[:4]==(row['modelId'],row['beforeFrame'],row['beforeHash'],row['button'])]
         if len(matches)!=1:
             raise ValueError('Game action lacks an exact model/frame/hash match')
-        row['inferenceElapsedMs']=matches[0][3]
+        row['inferenceElapsedMs']=matches[0][4]
     return len(calls)
 
 def verified_tool_calls(raw,rows,model_sha):
@@ -220,7 +236,9 @@ def verify(apk,directory,output,attempt=None):
             progress=any(verified_game_progress(r) for r in rows)
             if rows and rows[-1]['gameAfter']['state']==2:
                 raise RuntimeError('Actual VOID LANCER GAME OVER before accepted gameplay; preserved real observations')
-            if len(rows)>=4 and progress:break
+            if len(rows)>=4 and progress:
+                feedback=verified_feedback_links(rows)
+                break
         except EvidencePending:pass
         text='\n'.join(n.get('text','') for n in ET.fromstring(ui.dump_ui()).iter('node'))
         if 'STOP:' in text:raise RuntimeError('Real game agent stopped before verified game progress: '+text[:800])
@@ -245,7 +263,7 @@ def verify(apk,directory,output,attempt=None):
                 modelSha256=FILES[MODEL][1],modelKind='TEXT_GGUF_WITH_VERIFIED_GAME_RAM',
                 transitions=rows,inferenceCallsForModel=calls,nativeSamplingStarted=native_sampling,modelToolCalls=tool_calls,exactModelActionAndFrameMatch=True,semanticGameControlVerified=True,
                 realScoreBefore=rows[0]['gameBefore']['score'],realScoreAfter=rows[-1]['gameAfter']['score'],
-                gameProgressVerified=True,
+                gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
                 modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='VERIFIED_ROM_RAM',visionInferencePerformed=False,
                 currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)

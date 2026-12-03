@@ -115,7 +115,7 @@ class VisibleSafTargets(unittest.TestCase):
         def record(elapsed=123):
             body=f'NES_MODEL_INFERENCE_V1|import:test|{sha}|20|44|{elapsed}|RIGHT|0'
             return (body+'|'+hashlib.sha256(body.encode()).hexdigest()+'\n').encode()
-        rows=[dict(beforeFrame=20,beforeHash='44',button='RIGHT')]
+        rows=[dict(modelId='import:test',beforeFrame=20,beforeHash='44',button='RIGHT')]
         self.assertEqual(correlate_inference(record(),rows,sha),1)
         self.assertEqual(rows[0]['inferenceElapsedMs'],123)
         with self.assertRaises(ValueError):correlate_inference(record()*2,rows,sha)
@@ -127,6 +127,31 @@ class VisibleSafTargets(unittest.TestCase):
         self.assertEqual(exact_target(xml,'Удалить',package='own',button=True),(60,60))
         with self.assertRaises(RuntimeError):exact_target(xml,'Удалить',package='other',button=True)
         with self.assertRaises(RuntimeError):exact_target(xml,'Удалить выбранный',package='own',button=True)
+
+    def test_feedback_requires_exact_result_in_the_next_observation(self):
+        from run_real_nes_vision_acceptance import verified_feedback_links
+        menu={'state':0,'score':0}
+        playing={'state':1,'score':0}
+        scored={'state':1,'score':100}
+        a=dict(epoch='1',modelId='import:pocket',beforeFrame=10,afterFrame=26,
+               beforeHash='32',afterHash='49',gameBefore=menu,gameAfter=playing)
+        b=dict(epoch='1',modelId='import:pocket',beforeFrame=26,afterFrame=42,
+               beforeHash='49',afterHash='61',gameBefore=playing,gameAfter=scored)
+        self.assertEqual(verified_feedback_links([a,b]),[dict(frame=26,frameHash='49')])
+        for updates in ({'epoch':'2'},{'modelId':'import:other'},{'beforeFrame':27},
+                        {'beforeHash':'50'},{'gameBefore':scored}):
+            with self.subTest(updates=updates), self.assertRaisesRegex(ValueError,'Feedback'):
+                verified_feedback_links([a,dict(b,**updates)])
+        with self.assertRaisesRegex(ValueError,'Feedback'):
+            verified_feedback_links([a])
+
+    def test_inference_from_different_catalog_entry_cannot_close_the_loop(self):
+        sha='a'*64
+        body=f'NES_MODEL_INFERENCE_V1|import:old|{sha}|20|44|123|RIGHT|0'
+        raw=(body+'|'+hashlib.sha256(body.encode()).hexdigest()+'\n').encode()
+        with self.assertRaisesRegex(ValueError,'exact model'):
+            correlate_inference(raw,[dict(modelId='import:new',beforeFrame=20,
+                                          beforeHash='44',button='RIGHT')],sha)
 
     def test_unique_visible_input(self):
         xml='<hierarchy><node class="android.widget.EditText" package="own" bounds="[10,20][110,60]"/></hierarchy>'
