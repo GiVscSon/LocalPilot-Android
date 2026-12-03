@@ -95,6 +95,18 @@ class PocketProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.verified_visible_journal(visible.splitlines(),rows)
 
+    def test_bound_model_requires_full_digest_and_matching_id(self):
+        sha='a281c127e388b165'+'a'*49
+        visible=(f'Установлена: import:{sha[:16]}\nSHA-256 {sha}\nBOUND: назначена NES\n'
+                 'Инференс и пригодность к игре проверяются отдельно.')
+        self.assertEqual(game.verified_bound_model([visible],sha)['modelSha256'],sha)
+        for old,new in ((sha,sha[:-1]),('import:'+sha[:16],'import:'+'0'*16),
+                        ('BOUND: назначена NES','Не привязана к NES')):
+            with self.subTest(field=old),self.assertRaises(ValueError):
+                game.verified_bound_model([visible.replace(old,new)],sha)
+        with self.assertRaises(ValueError):
+            game.verified_bound_model(visible.splitlines(),sha)
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)
