@@ -396,7 +396,9 @@ def open_game_lab_from_main() -> None:
     """Enter through the actual Main button, with one bounded cold-UI retry."""
     label = "Открыть консольную лабораторию · NES / Денди"
     wait_activity(MAIN)
-    tap_text(label)
+    # The user reaches GameLab directly after opening the main disclosure.
+    # Do not silently search the whole settings screen if the entry regresses.
+    tap_text(label, swipes=1)
     try:
         wait_activity(GAMELAB, seconds=7)
     except RuntimeError:

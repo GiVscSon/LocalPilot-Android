@@ -255,6 +255,12 @@ class UnifiedUiSmokeContract(unittest.TestCase):
             self.assertEqual(smoke.BACK_NAVIGATION[-1]["before"],before)
             self.assertEqual(smoke.BACK_NAVIGATION[-1]["after"],after)
 
+    def test_game_lab_entry_requires_the_near_disclosure_route(self):
+        with patch.object(smoke,"wait_activity") as wait, patch.object(smoke,"tap_text") as tap:
+            smoke.open_game_lab_from_main()
+            tap.assert_called_once_with("Открыть консольную лабораторию · NES / Денди",swipes=1)
+            self.assertEqual([x.args[0] for x in wait.call_args_list],[smoke.MAIN,smoke.GAMELAB])
+
     def test_game_lab_cold_retry_requires_one_fresh_enabled_button_and_real_destination(self):
         xml = ('<hierarchy><node package="' + smoke.PACKAGE + '" class="android.widget.Button" '
                'clickable="true" enabled="true" bounds="[0,20][100,60]" '

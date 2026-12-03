@@ -91,4 +91,15 @@ class SingleNativeHarnessConsole(unittest.TestCase):
   self.assertIn('VOID LANCER уже загружается',self.nes)
   self.assertIn('Модель ещё не выбрана',self.nes)
 
+ def test_gamelab_entry_is_first_in_expanded_main_and_not_duplicated(self):
+  main=source("app/src/main/java/org/localpilot/android/MainActivity.java")
+  primary='button(box,"Рабочее окно · игра и агент"'
+  disclosure='box.addView(more);box.addView(allSections);box=allSections;'
+  game='button(box,"Открыть консольную лабораторию · NES / Денди",this::openGameLab);'
+  self.assertEqual(main.count(game),1)
+  self.assertLess(main.index(primary),main.index(disclosure))
+  self.assertLess(main.index(disclosure),main.index(game))
+  self.assertLess(main.index(game),main.index('TextView help='))
+  self.assertIn('startActivity(new Intent(this,org.localpilot.gamelab.RetroLibraryActivity.class))',main)
+
 if __name__=="__main__":unittest.main()
