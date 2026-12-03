@@ -359,7 +359,7 @@ def verify_gameplay_checkpoint_entry(proof,row):
         raise ValueError('First model action did not consume the exact saved playing frame')
 
 
-def start_game_manually_for_vision(pid,output):
+def start_game_manually_for_vision(pid,output,snapshot_file=None):
     require_model_controls_idle(pid)
     xml=ui.dump_ui()
     points=[ui.target_bounds(xml,label) for label in ('NES START button','Сохранить')]
@@ -380,8 +380,15 @@ def start_game_manually_for_vision(pid,output):
     if len(seen)!=1:raise RuntimeError('Expected one completed visible START')
     ui.adb('shell','input','tap',*save)
     wait_nes_label('Прогресс сохранён · NES кадр')
-    saved=checkpoint(observe_machine=observe_saved_void_lancer)
+    snapshots=[]
+    saved=checkpoint(observe_machine=observe_saved_void_lancer,
+                     observe_snapshot=snapshots.append if snapshot_file else None)
     proof=verified_manual_checkpoint(saved,seen[0])
+    if snapshot_file:
+        # Only the isolated pinned public ROM fixture; the runner removes the
+        # CPU/PPU state after replay and uploads only timings and summarized results.
+        snapshot_file.parent.mkdir(parents=True,exist_ok=True)
+        snapshot_file.write_text(json.dumps(snapshots[0],separators=(',',':')))
     require_model_controls_idle(pid)
     (output.parent/'vision-playing-checkpoint.json').write_text(json.dumps(proof,indent=2)+'\n')
     print('VISION_MANUAL_GAMEPLAY_CHECKPOINT_PASS '+json.dumps(proof),flush=True)
@@ -551,7 +558,7 @@ def verify_pocket_model_controls(pid, model_sha, filename, output):
     return receipt
 
 
-def verify(apk,directory,output,attempt=None,entry="model-from-title"):
+def verify(apk,directory,output,attempt=None,entry="model-from-title",snapshot_file=None):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -603,7 +610,8 @@ def verify(apk,directory,output,attempt=None,entry="model-from-title"):
     picker_select_fixture('LOCALPILOT_CI_ONLY_VOIDLANCER.nes');ui.wait_activity(ui.NES)
     if MODEL_PROFILE=='pocket':require_model_controls_idle(app_pid)
     if entry=='manual-checkpoint' and not vision:raise RuntimeError('Manual checkpoint is reserved for vision diagnosis')
-    gameplay_checkpoint=start_game_manually_for_vision(app_pid,output) if entry=='manual-checkpoint' else None
+    if snapshot_file and entry!='manual-checkpoint':raise RuntimeError('No snapshot export outside isolated vision check')
+    gameplay_checkpoint=start_game_manually_for_vision(app_pid,output,snapshot_file) if entry=='manual-checkpoint' else None
     ui.tap_text('Запустить выбранного агента NES',swipes=0)
     deadline=time.monotonic()+16*120+45;rows=[]
     while time.monotonic()<deadline:
@@ -671,12 +679,13 @@ if __name__=='__main__':
     p.add_argument('--apk',type=Path);p.add_argument('--output',type=Path,default=Path('real-nes-evidence/report.json'))
     p.add_argument('--model-profile',choices=sorted(MODEL_PROFILES),default='qwen35')
     p.add_argument('--entry',choices=['model-from-title','manual-checkpoint'],default='model-from-title')
+    p.add_argument('--host-replay-snapshot',type=Path)
     a=p.parse_args()
     select_model(a.model_profile)
     if a.mode=='prepare':prepare(a.directory)
     else:
         attempt={}
-        try:verify(a.apk,a.directory,a.output,attempt,a.entry)
+        try:verify(a.apk,a.directory,a.output,attempt,a.entry,a.host_replay_snapshot)
         except Exception as error:
             a.output.parent.mkdir(parents=True,exist_ok=True)
             a.output.write_text(json.dumps(dict(result='FAIL',error=str(error)[:1800],attemptIdentity=attempt,educationalScene=False if attempt.get('romSha256')==ROM_SHA else None,releaseReady=False))+'\n')

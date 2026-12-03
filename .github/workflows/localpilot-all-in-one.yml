@@ -577,6 +577,8 @@ jobs:
           target=pathlib.Path('build/real-nes-core/jsnes.min.cjs');target.parent.mkdir(parents=True,exist_ok=True)
           with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as apk:
               target.write_bytes(apk.read('assets/nes/jsnes.min.js'))
+              for name in ('latched-buttons.js','index.html'):
+                  (target.parent/name).write_bytes(apk.read('assets/nes/'+name))
           PY
           node tests/nes_real_game_profile_smoke.cjs build/real-nes-core/jsnes.min.cjs build/real-nes-vision/VOID-LANCER-v1.0.0.nes
       - name: Require isolated KVM
@@ -593,7 +595,17 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 tools/run_real_nes_vision_acceptance.py verify --model-profile ${{ matrix.model }} --entry ${{ matrix.model == 'lfmvl450' && 'manual-checkpoint' || 'model-from-title' }} --apk app/build/outputs/apk/debug/app-debug.apk
+          script: python3 tools/run_real_nes_vision_acceptance.py verify --model-profile ${{ matrix.model }} --entry ${{ matrix.model == 'lfmvl450' && 'manual-checkpoint' || 'model-from-title' }} --apk app/build/outputs/apk/debug/app-debug.apk ${{ matrix.model == 'lfmvl450' && '--host-replay-snapshot build/real-nes-vision/vision-host-snapshot.json' || '' }}
+      - name: Compare exact Android vision checkpoint against host CPU rules
+        if: matrix.model == 'lfmvl450'
+        run: |
+          set -euo pipefail
+          node tests/nes_paired_cpu_baseline.cjs build/real-nes-core build/real-nes-vision/VOID-LANCER-v1.0.0.nes build/real-nes-vision/vision-host-snapshot.json real-nes-evidence/report.json > build/real-nes-vision/paired-report.json
+          mv build/real-nes-vision/paired-report.json real-nes-evidence/paired-cpu-baseline.json
+          cat real-nes-evidence/paired-cpu-baseline.json
+      - name: Remove isolated host replay snapshot
+        if: always() && matrix.model == 'lfmvl450'
+        run: rm -f build/real-nes-vision/vision-host-snapshot.json
       - name: Preserve real-game evidence on success or failure
         if: always()
         uses: actions/upload-artifact@v4
