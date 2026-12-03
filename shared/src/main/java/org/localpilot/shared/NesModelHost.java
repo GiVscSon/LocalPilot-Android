@@ -13,7 +13,13 @@ public interface NesModelHost {
     throw new IllegalArgumentException("Invalid model binding");
   }
  }
- enum TaskProfile { HOMEBREW_RAM, VISION_EXPLORATION, GAME_RAM }
+ enum TaskProfile { HOMEBREW_RAM, VISION_EXPLORATION, GAME_RAM, GAME_PIXELS }
+ /** Verified ROM RAM for scoring/phase is distinct from the model's decision input. */
+ static TaskProfile taskProfile(boolean homebrew,String romSha,boolean vision){
+  if(homebrew)return TaskProfile.HOMEBREW_RAM;
+  if(!VoidLancerGameState.ROM_SHA.equals(romSha))return TaskProfile.VISION_EXPLORATION;
+  return vision?TaskProfile.GAME_PIXELS:TaskProfile.GAME_RAM;
+ }
  record Observation(HarnessCoordinator.Ticket ticket,String romSha256,ModelIdentity binding,int ramX,int ramY,byte[] png,TaskProfile profile,VoidLancerGameState game) {
   public Observation(HarnessCoordinator.Ticket ticket,String romSha256,ModelIdentity binding,int ramX,int ramY,byte[] png,TaskProfile profile){
    this(ticket,romSha256,binding,ramX,ramY,png,profile,null);
@@ -28,7 +34,7 @@ public interface NesModelHost {
    if(profile==TaskProfile.HOMEBREW_RAM&&ticket.gameControls)throw new IllegalArgumentException("Game controls cannot enter homebrew policy");
    if(profile!=TaskProfile.HOMEBREW_RAM&&(ramX!=-1||ramY!=-1||png==null))
     throw new IllegalArgumentException("Generic NES requires pixels and UNKNOWN RAM");
-   if((profile==TaskProfile.GAME_RAM)!=(game!=null)||game!=null&&!VoidLancerGameState.ROM_SHA.equals(romSha256))
+   if((profile==TaskProfile.GAME_RAM||profile==TaskProfile.GAME_PIXELS)!=(game!=null)||game!=null&&!VoidLancerGameState.ROM_SHA.equals(romSha256))
     throw new IllegalArgumentException("Game memory profile differs from ROM identity");
    if(png!=null){NesFrameTransfer.verify(png);png=png.clone();}
   }

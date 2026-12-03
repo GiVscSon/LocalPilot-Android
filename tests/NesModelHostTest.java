@@ -111,6 +111,16 @@ public final class NesModelHostTest {
   refuses(()->new NesModelHost.Observation(full,"a".repeat(64),model,-1,-1,unitPng,NesModelHost.TaskProfile.GAME_RAM,realBefore),"unknown ROM cannot borrow VOID RAM or its phase grammar");
   refuses(()->new NesModelHost.Observation(full,VoidLancerGameState.ROM_SHA,model,-1,-1,unitPng,NesModelHost.TaskProfile.VISION_EXPLORATION,realBefore),"vision profile cannot smuggle ROM-specific RAM");
   check(new NesModelHost.Observation(full,"a".repeat(64),model,-1,-1,unitPng,NesModelHost.TaskProfile.VISION_EXPLORATION).game()==null,"unknown ROM keeps an honest image-only observation");
+  var pixelsProfile=NesModelHost.taskProfile(false,VoidLancerGameState.ROM_SHA,true);
+  check(pixelsProfile==NesModelHost.TaskProfile.GAME_PIXELS,"projector-backed model receives game pixels even for verified ROM");
+  check(NesModelHost.taskProfile(false,VoidLancerGameState.ROM_SHA,false)==NesModelHost.TaskProfile.GAME_RAM,"text models keep verified game RAM");
+  check(NesModelHost.taskProfile(true,VoidLancerGameState.ROM_SHA,true)==NesModelHost.TaskProfile.HOMEBREW_RAM,"homebrew keeps existing profile");
+  check(NesModelHost.taskProfile(false,"a".repeat(64),true)==NesModelHost.TaskProfile.VISION_EXPLORATION,"unknown ROM keeps exploratory profile");
+  var pixelObs=new NesModelHost.Observation(full,VoidLancerGameState.ROM_SHA,model,-1,-1,unitPng,pixelsProfile,realBefore);
+  check(pixelObs.game()==realBefore&&pixelObs.png()!=unitPng,"independent phase guard and immutable pixels retained");
+  refuses(()->new NesModelHost.Observation(full,VoidLancerGameState.ROM_SHA,model,-1,-1,null,pixelsProfile,realBefore),"vision may not fall back without pixels");
+  refuses(()->new NesModelHost.Observation(full,VoidLancerGameState.ROM_SHA,model,-1,-1,unitPng,pixelsProfile),"real game vision still requires phase guard");
+  refuses(()->new NesModelHost.Observation(full,"a".repeat(64),model,-1,-1,unitPng,pixelsProfile,realBefore),"unverified game cannot use VOID phase guard");
   check(new NesModelHost.Reply(gameObs,NesModelHost.Status.PROPOSAL,model.id(),model.sha256(),"START",1).button().equals("START"),"typed full-game reply permits NES menu control");
   check(new NesModelHost.Reply(gameObs,NesModelHost.Status.PROPOSAL,model.id(),model.sha256(),"RIGHT+A",1).button().equals("RIGHT+A"),"typed full-game reply keeps the exact bounded chord");
   refuses(()->new NesModelHost.Observation(full,"a".repeat(64),model,128,112,null),"full-game capability cannot enter the homebrew profile");
