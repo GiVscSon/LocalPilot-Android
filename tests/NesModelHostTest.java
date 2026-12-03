@@ -127,6 +127,10 @@ public final class NesModelHostTest {
   gameGate.reset("2001",HarnessCoordinator.Mode.STEP_MODE);
   var legacyGame=new NesModelHost.Observation(gameGate.begin("2001",30,123,2100),"a".repeat(64),model,-1,-1,unitPng,NesModelHost.TaskProfile.VISION_EXPLORATION);
   refuses(()->new NesModelHost.Reply(legacyGame,NesModelHost.Status.PROPOSAL,model.id(),model.sha256(),"START",1),"vision pixels alone cannot expand a legacy ticket's button authority");
+  gameGate.stop();
+  var fast=gameGate.beginFastMotorStep("2001",VoidLancerGameState.ROM_SHA,true,32,456,2200);
+  refuses(()->new NesModelHost.Observation(fast,VoidLancerGameState.ROM_SHA,model,-1,-1,unitPng,
+    NesModelHost.TaskProfile.GAME_RAM,realBefore),"ModelLab must not receive a fast motor ticket");
   System.out.println("NES_MODEL_HOST_CONTRACT_PASS checks="+checks+" nativeInference=false physicalDevice=false");
  }
 }
