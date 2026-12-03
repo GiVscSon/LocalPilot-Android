@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 import time
 import xml.etree.ElementTree as ET
@@ -18,6 +19,7 @@ import unified_in_app_smoke as ui
 from run_g2_direct_gguf_acceptance import import_picker_file, picker_select_fixture, wait_library_result, click_exact
 from run_harness_runtime_acceptance import command, PACKAGE
 from harness_student_device_acceptance import private_file, EvidencePending
+from nes_autoplay_resume_acceptance import checkpoint
 
 def bundled_profile(repository,filename):
     return repository,filename,models.PINNED_REVISIONS[repository],models.PINNED_FILES[filename]
@@ -46,6 +48,9 @@ select_model('qwen35')
 ROM='VOID-LANCER-v1.0.0.nes'
 ROM_SHA='5eb801aca68131a3d17fa82d8901d46f6098b878d1e00cd1c47d00c001c2405a'
 ROM_URL='https://github.com/Riyoway/void-lancer-nes/releases/download/v1.0.0/'+ROM
+GAME_LEDGER='files/console-ai-user-rom-v1.log'
+INFERENCE_LEDGER='files/harness-model-execution-v1.log'
+LEDGER_LIMIT=262144
 
 def prepare(directory):
     directory.mkdir(parents=True,exist_ok=True)
@@ -229,6 +234,92 @@ def verify_pocket_inflight_stop(pid,rows,before,output):
     (output.parent/'inflight-stop.json').write_text(json.dumps(receipt,indent=2)+'\n')
     return receipt
 
+def verified_resume_link(saved, previous, current):
+    """Match the signed save hash to the unsigned hash of the two game receipts."""
+    saved_hash=str(saved['hash'] & 0xffffffff)
+    if saved['romSha256']!=ROM_SHA or saved_hash=='0':
+        raise ValueError('Saved ROM or frame hash did not match VOID LANCER')
+    if (saved['frame']!=previous['afterFrame'] or saved_hash!=previous['afterHash'] or
+            saved['frame']!=current['beforeFrame'] or saved_hash!=current['beforeHash']):
+        raise ValueError('Resumed agent must use the exact saved frame, not a fresh ROM')
+    if (not previous['epoch'] or not current['epoch'] or previous['epoch']==current['epoch'] or
+            not previous['modelId'] or previous['modelId']!=current['modelId'] or
+            previous['gameAfter']!=current['gameBefore'] or current['gameBefore']['state']!=1):
+        raise ValueError('Resume changed model/game state or re-used the old epoch')
+    return dict(frame=saved['frame'],frameHash=saved_hash,score=current['gameBefore']['score'],
+                previousEpoch=previous['epoch'],resumedEpoch=current['epoch'],
+                modelId=current['modelId'],saveSha256=saved['saveSha256'])
+
+
+def wait_nes_label(label, seconds=20):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        ui.wait_activity(ui.NES,seconds=3)
+        labels=' '.join(n.get('text','') for n in ET.fromstring(ui.dump_ui()).iter('node'))
+        if label in labels:return
+        time.sleep(.25)
+    raise RuntimeError('NES did not show '+label)
+
+
+def verify_pocket_resume(old_pid, previous, before, model_sha, output):
+    """Public Save and Continue, across a full process restart, without auto-input."""
+    ui.tap_text('Сохранить',swipes=0)
+    wait_nes_label('Прогресс сохранён · NES кадр '+str(previous['afterFrame']))
+    saved=checkpoint()
+    if (saved['romSha256']!=ROM_SHA or saved['frame']!=previous['afterFrame'] or
+            str(saved['hash'] & 0xffffffff)!=previous['afterHash']):
+        raise RuntimeError('Public Save did not persist the last confirmed real-game frame')
+    if private_file(GAME_LEDGER,LEDGER_LIMIT)!=before:
+        raise RuntimeError('A stale move reached the ledger during Save')
+    inference_before=private_file(INFERENCE_LEDGER,LEDGER_LIMIT)
+    ui.adb('shell','am','force-stop',PACKAGE)
+    dead=subprocess.run(['adb','shell','pidof',PACKAGE],capture_output=True,timeout=10)
+    if dead.returncode!=1 or dead.stdout.strip() or dead.stderr.strip():
+        raise RuntimeError('Could not prove the old isolated app process ended')
+    ui.adb('shell','am','start','-W','-n',PACKAGE+'/'+ui.MAIN)
+    ui.wait_activity(ui.MAIN)
+    ui.tap_text('Рабочее окно · игра и агент')
+    ui.wait_activity(ui.NES)
+    pid=ui.one_process()
+    if pid==old_pid:raise RuntimeError('Continue did not cross a process restart')
+    ui.tap_text('Игра',swipes=0)
+    ui.tap_text('Продолжить сохранение',swipes=0)
+    wait_nes_label('Сохранение загружено · кадр '+str(saved['frame']))
+    if (private_file(GAME_LEDGER,LEDGER_LIMIT)!=before or
+            private_file(INFERENCE_LEDGER,LEDGER_LIMIT)!=inference_before):
+        raise RuntimeError('Restore ran a stale or automatic action without consent')
+    ui.tap_text('Запустить выбранного агента NES',swipes=0)
+    deadline=time.monotonic()+150
+    while time.monotonic()<deadline:
+        ui.wait_activity(ui.NES,seconds=3)
+        updated=private_file(GAME_LEDGER,LEDGER_LIMIT)
+        if not updated.startswith(before):raise RuntimeError('Resume rewrote existing game history')
+        if len(updated)>len(before):break
+        time.sleep(.4)
+    else:raise RuntimeError('No verified model action after explicit Continue and Agent')
+    ui.tap_text('STOP',swipes=0)
+    wait_nes_label('освобождение JS-ввода подтверждено')
+    if ui.one_process()!=pid:raise RuntimeError('App process changed during the resumed game')
+    stable=private_file(GAME_LEDGER,LEDGER_LIMIT)
+    if not stable.startswith(updated):raise RuntimeError('Resumed STOP rewrote game history')
+    time.sleep(1)
+    if private_file(GAME_LEDGER,LEDGER_LIMIT)!=stable:
+        raise RuntimeError('Another real-game action completed after resumed STOP')
+    new_rows=verified_generic_rows(stable[len(before):],model_sha)
+    link=verified_resume_link(saved,previous,new_rows[0])
+    if len(new_rows)>1:verified_feedback_links(new_rows)
+    inference=private_file(INFERENCE_LEDGER,LEDGER_LIMIT)
+    if not inference.startswith(inference_before):raise RuntimeError('Resume rewrote inference history')
+    correlate_inference(inference[len(inference_before):],new_rows,model_sha)
+    tool_log=ui.adb('shell','logcat','--pid='+pid,'-d','-s','LocalPilotTools:I','*:S')
+    verified_tool_calls(tool_log,new_rows,model_sha)
+    receipt=dict(**link,processRestarted=True,restoredWithoutAutoInput=True,
+                 oldLedgerPreserved=True,confirmedResumedMoves=len(new_rows),stopLedgerUnchanged=True)
+    (output.parent/'real-game-resume.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    print('REAL_ROM_SAVE_RESUME_PASS '+json.dumps(receipt),flush=True)
+    return receipt
+
+
 def verify(apk,directory,output,attempt=None):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
@@ -305,13 +396,14 @@ def verify(apk,directory,output,attempt=None):
     tool_calls=verified_tool_calls(tool_log,rows,FILES[MODEL][1])
     (output.parent/'model-tool-invocations.log').write_text(tool_log)
     (output.parent/'native-controller-settings.log').write_text('\n'.join(line for line in native_settings.splitlines() if 'controller_sampler=' in line)+'\n')
+    resume=verify_pocket_resume(app_pid,rows[-1],raw,FILES[MODEL][1],output) if MODEL_PROFILE=='pocket' else None
     report=dict(result='REAL_ROM_GGUF_GAME_PROGRESS_PASS',modelProfile=MODEL_PROFILE,modelRepository=REPO,modelRevision=REVISION,sourceSha=source,
                 apkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),romSha256=ROM_SHA,
                 modelSha256=FILES[MODEL][1],modelKind='TEXT_GGUF_WITH_VERIFIED_GAME_RAM',
                 transitions=rows,inferenceCallsForModel=calls,nativeSamplingStarted=native_sampling,modelToolCalls=tool_calls,exactModelActionAndFrameMatch=True,semanticGameControlVerified=True,
                 realScoreBefore=rows[0]['gameBefore']['score'],realScoreAfter=rows[-1]['gameAfter']['score'],
                 gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
-                inFlightStop=inflight_stop,
+                inFlightStop=inflight_stop,saveResume=resume,
                 modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='VERIFIED_ROM_RAM',visionInferencePerformed=False,
                 currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)
