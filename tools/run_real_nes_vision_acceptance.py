@@ -187,6 +187,48 @@ def verified_controller_settings(raw,profile,minimum_calls):
         raise ValueError('Replayed stochastic sampling seed')
     return records
 
+def exact_stop_phases(raw,frame,frame_hash):
+    rows=re.findall(r'phase=(REQUESTED|FINISHED) frame=(\d+) hash=(\d+)(?=\s|$)',raw)
+    return [phase for phase, observed, digest in rows if (int(observed),digest)==(frame,frame_hash)]
+
+def verify_pocket_inflight_stop(pid,rows,before,output):
+    """Press public STOP only after the next model call visibly entered native decoding."""
+    point=ui.target_bounds(ui.dump_ui(),'STOP')
+    if point is None:raise RuntimeError('No visible STOP during real NES session')
+    frame,frame_hash=rows[-1]['afterFrame'],rows[-1]['afterHash']
+    prefix=('shell','logcat','--pid='+pid,'-d','-s')
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        logs=ui.adb(*prefix,'LocalPilotObservation:I','LocalPilotNative:I','*:S')
+        if (f'profile=GAME_RAM frame={frame} hash={frame_hash} ' in logs
+                and logs.count('controller_sampler=')>len(rows)):
+            break
+        time.sleep(.25)
+    else:raise RuntimeError('STOP test did not observe the next native inference in flight')
+    if private_file('files/console-ai-user-rom-v1.log',262144)!=before:
+        raise RuntimeError('A further transition already completed before the in-flight STOP tap')
+    if ui.one_process()!=pid:raise RuntimeError('NES process changed before STOP')
+    ui.wait_activity(ui.NES,seconds=3)
+    ui.adb('shell','input','tap',str(point[0]),str(point[1]))
+    deadline=time.monotonic()+25
+    while time.monotonic()<deadline:
+        logs=ui.adb(*prefix,'LocalPilotNesStop:I','*:S')
+        phases=exact_stop_phases(logs,frame,frame_hash)
+        if phases==['REQUESTED','FINISHED']:break
+        if phases not in ([],['REQUESTED']):raise RuntimeError('Unordered or duplicate STOP receipts')
+        time.sleep(.25)
+    else:raise RuntimeError('STOP did not cancel and settle the next native inference')
+    ui.wait_activity(ui.NES,seconds=3)
+    if ui.one_process()!=pid:raise RuntimeError('STOP replaced the app process')
+    labels=' '.join(n.get('text','') for n in ET.fromstring(ui.dump_ui()).iter('node'))
+    if 'освобождение JS-ввода подтверждено' not in labels:
+        raise RuntimeError('STOP did not confirm release of game controls')
+    if private_file('files/console-ai-user-rom-v1.log',262144)!=before:
+        raise RuntimeError('Action completed after in-flight STOP')
+    receipt=dict(frame=frame,frameHash=frame_hash,phases=phases,oneProcess=True,ledgerUnchanged=True)
+    (output.parent/'inflight-stop.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    return receipt
+
 def verify(apk,directory,output,attempt=None):
     if attempt is None:attempt={}
     if not ui.is_emulator():raise RuntimeError('Isolated Android emulator required')
@@ -210,6 +252,7 @@ def verify(apk,directory,output,attempt=None):
     if 'новый рисунок' in main_ui or 'Награда не установлена; веса GGUF не обучались' in main_ui:
         raise RuntimeError('Primary screen exposes historical fixture measurements')
     ui.tap_text('Рабочее окно · игра и агент');ui.wait_activity(ui.NES)
+    app_pid=ui.one_process()
     public_ui='\n'.join(n.get('text','') for n in ET.fromstring(ui.dump_ui()).iter('node'))
     if 'Учить Student' in public_ui or 'Внутренняя приёмка' in public_ui or 'Учебный ROM' in public_ui:
         raise RuntimeError('User workspace exposes educational controls or measurements')
@@ -249,9 +292,13 @@ def verify(apk,directory,output,attempt=None):
     if not started_by_model:raise RuntimeError('Real game did not start through a correlated model START')
     if not any(row['semanticControl'] and row['gameBefore']['state']==1 and row['gameAfter']['state']==1 for row in rows):
         raise RuntimeError('Frames changed but ship movement, firing or bomb use was not confirmed')
-    ui.tap_text('STOP',swipes=0)
-    before=private_file('files/console-ai-user-rom-v1.log',262144);time.sleep(1)
-    if before!=private_file('files/console-ai-user-rom-v1.log',262144):raise RuntimeError('Action completed after real-game STOP')
+    inflight_stop=None
+    if MODEL_PROFILE=='pocket':
+        inflight_stop=verify_pocket_inflight_stop(app_pid,rows,raw,output)
+    else:
+        ui.tap_text('STOP',swipes=0)
+        before=private_file('files/console-ai-user-rom-v1.log',262144);time.sleep(1)
+        if before!=private_file('files/console-ai-user-rom-v1.log',262144):raise RuntimeError('Action completed after real-game STOP')
     native_settings=ui.adb('shell','logcat','-d','-s','LocalPilotNative:I','*:S')
     native_sampling=verified_controller_settings(native_settings,MODEL_PROFILE,len(rows))
     tool_log=ui.adb('shell','logcat','-d','-s','LocalPilotTools:I','*:S')
@@ -264,6 +311,7 @@ def verify(apk,directory,output,attempt=None):
                 transitions=rows,inferenceCallsForModel=calls,nativeSamplingStarted=native_sampling,modelToolCalls=tool_calls,exactModelActionAndFrameMatch=True,semanticGameControlVerified=True,
                 realScoreBefore=rows[0]['gameBefore']['score'],realScoreAfter=rows[-1]['gameAfter']['score'],
                 gameProgressVerified=True,feedbackLinks=feedback,sameSessionFeedbackVerified=True,
+                inFlightStop=inflight_stop,
                 modelTransport='VISIBLE_SAF',romTransport='VISIBLE_SAF',decisionInput='VERIFIED_ROM_RAM',visionInferencePerformed=False,
                 currentRomPreserved=True,gameStartedByModel=started_by_model,educationalScene=False,reward=None,
                 gameVictory=rows[-1]['gameAfter']['state']==3,physicalDevice=False,releaseReady=False)

@@ -34,6 +34,15 @@ class PocketProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.verified_controller_settings(line*2,"pocket",3)
 
+    def test_stop_receipts_must_belong_to_the_same_frame_and_hash(self):
+        raw=('phase=REQUESTED frame=95 hash=100\n'
+             'phase=FINISHED frame=95 hash=1000\n'
+             'phase=FINISHED frame=195 hash=100\n'
+             'phase=FINISHED frame=95 hash=100\n')
+        self.assertEqual(game.exact_stop_phases(raw,95,'100'),['REQUESTED','FINISHED'])
+        self.assertEqual(game.exact_stop_phases(raw,95,'1000'),['FINISHED'])
+        self.assertEqual(game.exact_stop_phases(raw,94,'100'),[])
+
     def test_priority_cohort_preserves_productive_comparators(self):
         self.assertEqual(summary.MODELS,("pocket","qwen35","lfm1200"))
         self.assertIn("pocket",game.MODEL_PROFILES)

@@ -318,6 +318,8 @@ public final class HarnessModelRuntime {
     active=null;state=new NesModelHost.State("IDLE","","","",0,0);
    }
    NesModelHost.Status effective=call.cancelled?NesModelHost.Status.CANCELLED:status;
+   if(effective==NesModelHost.Status.CANCELLED)stopEvidence(call,"FINISHED");
+
    if(effective==NesModelHost.Status.PROPOSAL&&(!current(call)||!sameBinding(call)))effective=NesModelHost.Status.STALE;
    if(effective==NesModelHost.Status.PROPOSAL&&call.experiment!=null)experimentProposal=call;
    call.callback.accept(new NesModelHost.Reply(call.observation,effective,
@@ -325,9 +327,16 @@ public final class HarnessModelRuntime {
     effective==NesModelHost.Status.PROPOSAL?button:null,Math.max(0,elapsed)));
   });
  }
+ private void stopEvidence(Call call,String phase){
+  if(!(application instanceof NesModelHost host)||!host.nesTestFixturesAllowed()||!call.nativeStarted)return;
+  var ticket=call.observation.ticket();
+  android.util.Log.i("LocalPilotNesStop","phase="+phase+" frame="+ticket.frame+
+    " hash="+Integer.toUnsignedString(ticket.hash));
+ }
  public synchronized boolean cancel(String nonce){
   if(active==null||!active.observation.ticket().nonce.equals(nonce))return false;
   active.cancelled=true;phase(active,"CANCEL_PENDING");
+  stopEvidence(active,"REQUESTED");
   if(active.nativeStarted&&engine!=null)engine.requestCancel();
   return true; // Do not clear active/busy until verification/JNI actually completes.
  }
