@@ -25,7 +25,7 @@
        No launcher/exported lab activity: external accessibility tests still
        use the optional separately signed :game-lab test APK. -->
   <activity android:name="org.localpilot.gamelab.TestDeviceActivity" android:exported="false"/>
-  <activity android:name="org.localpilot.gamelab.RetroLibraryActivity" android:exported="false"/>
+  <activity android:name="org.localpilot.gamelab.RetroLibraryActivity" android:exported="false" android:launchMode="singleTop"/>
   <activity android:name="org.localpilot.gamelab.NesEmulatorActivity" android:exported="false"/>
   <activity android:name=".JumperCaptureConsentActivity" android:taskAffinity="" android:excludeFromRecents="true" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
   <service android:name=".PilotService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">

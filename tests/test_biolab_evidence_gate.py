@@ -58,7 +58,11 @@ class UnifiedNavigationContract(unittest.TestCase):
         # Existing device smoke must still exercise real Back transitions.
         smoke=(root/"tools/unified_in_app_smoke.py").read_text()
         back='adb("shell", "input", "keyevent", "KEYCODE_BACK")'
-        for activity in ('GAMELAB','MODEL','DASH','MAIN'):
-            self.assertIn(back+'\n    wait_activity('+activity+')',smoke)
+        helper=smoke.split('def verify_back_edge(',1)[1].split('def open_game_lab_from_main(',1)[0]
+        self.assertEqual(helper.count(back),1)
+        self.assertLess(helper.index('wait_activity(source)'),helper.index(back))
+        self.assertLess(helper.index(back),helper.index('wait_activity(destination)'))
+        route='((NES, GAMELAB), (GAMELAB, MODEL), (MODEL, DASH), (DASH, MAIN))'
+        self.assertIn('for source, destination in '+route+':\n        verify_back_edge(source, destination)',smoke)
 
 if __name__=="__main__":unittest.main()

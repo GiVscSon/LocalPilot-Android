@@ -232,6 +232,57 @@ class UnifiedUiSmokeContract(unittest.TestCase):
             self.assertEqual(evidence["harness_navigation"][0]["point"],[120,100])
             self.assertEqual((report.parent/"last-harness-ui.xml").read_text(),smoke.LAST_HARNESS_UI)
 
+
+    def test_activity_component_matches_exact_class_and_normalizes_shorthand(self):
+        self.assertEqual(smoke._component("topResumedActivity=ActivityRecord{aa u0 "
+                         + smoke.PACKAGE + "/.MainActivity t8}"),
+                         smoke.PACKAGE + "/" + smoke.PACKAGE + ".MainActivity")
+        with patch.object(smoke, "resumed_activity", return_value=smoke.PACKAGE + "/" + smoke.MAIN + "Other"), \
+             patch.object(smoke.time,"monotonic",side_effect=[0,0,20]),patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(RuntimeError, "did not resume"):
+                smoke.wait_activity(smoke.MAIN)
+
+    def test_back_edge_sends_one_key_and_preserves_both_stacks_on_failure(self):
+        before = ["Hist #2: NES", "Hist #1: GameLab"]
+        after = ["Hist #1: GameLab"]
+        smoke.BACK_NAVIGATION.clear()
+        with patch.object(smoke,"wait_activity",side_effect=[None,RuntimeError("did not resume")]) as wait, \
+             patch.object(smoke,"_back_stack_snapshot",side_effect=[before,after]),patch.object(smoke,"adb") as adb:
+            with self.assertRaisesRegex(RuntimeError, "Back edge"):
+                smoke.verify_back_edge(smoke.NES,smoke.MODEL)
+            adb.assert_called_once_with("shell","input","keyevent","KEYCODE_BACK")
+            self.assertEqual([x.args[0] for x in wait.call_args_list],[smoke.NES,smoke.MODEL])
+            self.assertEqual(smoke.BACK_NAVIGATION[-1]["before"],before)
+            self.assertEqual(smoke.BACK_NAVIGATION[-1]["after"],after)
+
+    def test_game_lab_cold_retry_requires_one_fresh_enabled_button_and_real_destination(self):
+        xml = ('<hierarchy><node package="' + smoke.PACKAGE + '" class="android.widget.Button" '
+               'clickable="true" enabled="true" bounds="[0,20][100,60]" '
+               'text="ОТКРЫТЬ КОНСОЛЬНУЮ ЛАБОРАТОРИЮ · NES / ДЕНДИ"/></hierarchy>')
+        main = smoke.PACKAGE + "/" + smoke.MAIN
+        with patch.object(smoke,"wait_activity",side_effect=[None,RuntimeError("no-op"),None]) as wait, \
+             patch.object(smoke,"resumed_activity",return_value=main),patch.object(smoke,"tap_text"), \
+             patch.object(smoke,"dump_ui",return_value=xml),patch.object(smoke,"adb") as adb:
+            smoke.open_game_lab_from_main()
+            adb.assert_called_once_with("shell","input","tap","50","40")
+            self.assertEqual(wait.call_args.args,(smoke.GAMELAB,))
+
+        for stale in (xml.replace(smoke.PACKAGE,"other.app"),xml.replace('enabled="true"','enabled="false"')):
+            with self.subTest(stale=stale),patch.object(smoke,"wait_activity",side_effect=[None,RuntimeError("no-op")]), \
+                 patch.object(smoke,"resumed_activity",return_value=main),patch.object(smoke,"tap_text"), \
+                 patch.object(smoke,"dump_ui",return_value=stale),patch.object(smoke,"adb") as adb:
+                with self.assertRaisesRegex(RuntimeError,"no retry"):
+                    smoke.open_game_lab_from_main()
+                adb.assert_not_called()
+
+    def test_unified_game_lab_is_single_top_not_single_task(self):
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(ROOT/"app/src/main/AndroidManifest.xml")
+        ns = "{http://schemas.android.com/apk/res/android}"
+        game = next(n for n in tree.iter("activity") if n.get(ns+"name")==smoke.GAMELAB)
+        self.assertEqual(game.get(ns+"launchMode"),"singleTop")
+        self.assertEqual(game.get(ns+"exported"),"false")
+
     def test_ci_requires_hardware_virtualization_for_real_ui(self):
         workflow=(ROOT/".github/workflows/localpilot-all-in-one.yml").read_text(encoding="utf-8")
         self.assertIn("ANDROID_CI_INFRA_KVM_MISSING",workflow)
