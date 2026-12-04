@@ -287,6 +287,37 @@ public final class BubbleTest {
   BufferedImage emptyGun=synthetic();var reserve=emptyGun.createGraphics();reserve.setColor(new java.awt.Color(COLORS[0]));reserve.fillRect(136,576,48,48);reserve.setColor(new java.awt.Color(COLORS[3]));reserve.fillOval(101,577,46,46);reserve.dispose();
   check(!BubbleVision.read(emptyGun::getRGB,320,640,0,0,320,640,0,0,0,0,null).usable(),"a spare ball near the gun cannot replace the missing loaded ball");
  }
+ private static void idleGeometryReacquisition(){
+  check(!BubbleVision.readableSize(79,120)&&!BubbleVision.readableSize(80,119)&&BubbleVision.readableSize(80,120),"Bubble ROI uses original reader limits");
+  BufferedImage first=synthetic();BubbleBoard old=BubbleVision.read(first::getRGB,320,640,0,0,320,640,0,0,0,0,null).board();
+  BubblePolicy.Shot oldShot=BubblePolicy.choose(old);check(oldShot!=null,"old scene has a policy path");
+  BufferedImage shifted=synthetic();var brush=shifted.createGraphics();
+  brush.setColor(new java.awt.Color(COLORS[0]));brush.fillRect(135,576,50,49);
+  brush.setColor(new java.awt.Color(COLORS[1]));brush.fillOval(137,527,46,46);brush.dispose();
+  var miss=BubbleVision.read(shifted::getRGB,320,640,0,0,320,640,0,0,0,0,old);
+  check(!miss.usable(),"reproduce old fixed launcher probes missing relocated ball");
+  BubbleSession session=new BubbleSession();
+  session.observe(old,1000,1000);session.observe(old,1150,1150);
+  session.observe(null,1300,1300);session.observe(null,1450,1450);
+  check(!session.mayReacquireGeometry(),"two misses must not retire cache");
+  session.observe(null,1450,1500);
+  check(!session.mayReacquireGeometry(),"duplicate frame cannot trigger reacquisition");
+  for(long t:new long[]{1600,1750,1900})session.observe(miss.board(),t,t);
+  check(session.mayReacquireGeometry(),"three fresh idle misses trigger read-only recovery");
+  var fresh=BubbleVision.read(shifted::getRGB,320,640,0,0,320,640,0,0,0,0,null);
+  check(fresh.usable()&&Math.abs(fresh.board().launcherY-550)<3,"correct bottom ball after full scan: "+fresh.reason());
+  check(session.observe(fresh.board(),2100,2100)==BubbleSession.Status.SEARCHING&&!session.mayReacquireGeometry(),"one fresh scene is insufficient");
+  check(session.observe(fresh.board(),2250,2250)==BubbleSession.Status.READY,"second stable scene is required");
+  BubblePolicy.Shot shot=BubblePolicy.choose(fresh.board());check(shot!=null,"reacquired board supports verifiable old policy");
+  session.sent(fresh.board(),shot,2250);session.acknowledge(2500);
+  for(long t:new long[]{2700,2850,3000})session.observe(null,t,t);
+  check(session.pending()&&!session.mayReacquireGeometry()&&session.verified()==0,"pending shot forbids cache retirement");
+  BubbleBoard after=new BubbleBoard(fresh.board().width,fresh.board().height,fresh.board().cols,fresh.board().rows,
+    fresh.board().x0,fresh.board().y0,fresh.board().step,fresh.board().launcherX,fresh.board().launcherY,2,shot.expectedCells(),fresh.board().shortRowParity);
+  session.observe(after,3250,3250);
+  check(session.observe(after,3400,3400)==BubbleSession.Status.VERIFIED&&session.verified()==1,"only the predicted stable post-ACK board counts");
+  session.stop();check(!session.mayReacquireGeometry(),"STOP cannot be reopened");
+ }
  private static void recorded(Path path)throws Exception{
   BufferedImage original=ImageIO.read(path.toFile());if(original==null)throw new IllegalArgumentException("image");
   for(float scale:new float[]{.75f,1f,1.5f}){
@@ -308,5 +339,5 @@ public final class BubbleTest {
    System.out.printf(java.util.Locale.ROOT,"Recorded bubble frame scale=%.2f count=%d x0=%.2f y0=%.2f step=%.2f; cloud JVM acquire=%.2fms cached-p50=%.2fms cached-max=%.2fms policy=%.2fms%n",scale,b.count(),b.x0/scale,b.y0/scale,b.step/scale,coldNs/1e6,elapsed[4]/1e6,elapsed[7]/1e6,policyNs/1e6);
   }
  }
- public static void main(String[] args)throws Exception{geometryAndPolicy();singleRemaining();directShotGeometry();session();lateVerification();diagnostics();perception();reversedStaggerFixture();gappedIslandsFixture();if(args.length>0)recorded(Path.of(args[0]));System.out.println("Bubble board/policy/feedback: "+checks+" assertions PASS; no physical-device claim");}
+ public static void main(String[] args)throws Exception{geometryAndPolicy();singleRemaining();directShotGeometry();session();lateVerification();diagnostics();perception();idleGeometryReacquisition();reversedStaggerFixture();gappedIslandsFixture();if(args.length>0)recorded(Path.of(args[0]));System.out.println("Bubble board/policy/feedback: "+checks+" assertions PASS; no physical-device claim");}
 }
