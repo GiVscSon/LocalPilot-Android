@@ -44,7 +44,22 @@ public final class JumperPolicyTest {
         var acrossOnly=java.util.stream.IntStream.of(100,300,440,700,1000)
                 .mapToObj(y->box(JumperState.Kind.PLATFORM,760,y,840,y+20,.9f)).toList();
         eq(JumperPolicy.Action.TAP_LEFT,JumperPolicy.nextAction(state(edgePlayer,acrossOnly,List.of())));
-        if (checks != 20) throw new AssertionError("expected 20 checks, got " + checks);
+        // Wide safe ledge: the entire body fits with margin even when its
+        // center differs substantially from the platform center.
+        var wide = box(JumperState.Kind.PLATFORM,370,350,650,370,.9f);
+        var wideState = state(player,List.of(wide,farTop,farBottom,farTop2,
+                box(JumperState.Kind.PLATFORM,0,20,60,40,.9f)),List.of());
+        eq(JumperPolicy.Action.WAIT,JumperPolicy.nextAction(wideState));
+        for(float scale:new float[]{.25f,.375f,.5625f})
+            eq(JumperPolicy.Action.WAIT,JumperPolicy.nextAction(scaled(wideState,scale,160)));
+        var narrow = box(JumperState.Kind.PLATFORM,470,350,550,370,.9f);
+        eq(JumperPolicy.Action.TAP_RIGHT,JumperPolicy.nextAction(state(player,
+                List.of(narrow,farTop,farBottom,farTop2,
+                        box(JumperState.Kind.PLATFORM,0,20,60,40,.9f)),List.of())));
+        // Hazard evasion keeps precedence even over an aligned wide ledge.
+        eq(JumperPolicy.Action.TAP_LEFT,JumperPolicy.nextAction(state(player,wideState.platforms,
+                List.of(box(JumperState.Kind.HAZARD,455,510,495,550,.9f)))));
+        if (checks != 26) throw new AssertionError("expected 26 checks, got " + checks);
         System.out.println("PASS " + checks + " jumper-policy assertions");
     }
 
