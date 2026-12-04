@@ -1879,13 +1879,16 @@ public class PilotService extends AccessibilityService {
     return JumperFeedback.State.PAUSED;
    }
    jumperAwaitingVerification=false;jumperResponseFailures=0;arcadeVerified++;
-   JumperPolicy.learn(true);persistArcadeModel(false);note="Движение подтверждено · "+jumperPendingAction;
+   // Directional response alone cannot justify changing vertical reach or steering tolerance.
+   // Keep the response receipt, but do not train or persist a policy from it.
+   note="Боковое движение подтверждено · "+jumperPendingAction+" · подъём и счёт не подтверждены";
   }
   if(feedback==JumperFeedback.State.SCENE_PROGRESS){jumperAwaitingVerification=false;jumperResponseFailures=0;jumperResponsePaused=false;note="Камера движется у края · продолжаю наблюдение без оценки касания";}
   if(feedback==JumperFeedback.State.RETRY||feedback==JumperFeedback.State.PAUSED){
    if(jumperAwaitingVerification){
     jumperAwaitingVerification=false;jumperResponseFailures++;
-    if(jumperFeedback.failedWithAck()){JumperPolicy.learn(false);persistArcadeModel(false);}
+    // A missing directional response is not a measured failed landing or reward.
+    // Retain retry/STOP behavior without changing the stored policy.
     metrics.failure(StageMetrics.Stage.POLICY,"ARI_VISUAL_RESPONSE_RETRY");
    }
    jumperResponsePaused=feedback==JumperFeedback.State.PAUSED;
