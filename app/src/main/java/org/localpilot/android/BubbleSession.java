@@ -46,6 +46,7 @@ public final class BubbleSession {
  private BubbleBoard candidate,stable,before;
  private int[] expected;
  private long candidateAt=-1,lastFrame=-1,sentAt=-1,ackAt=-1;
+ private int consecutiveMissing;
  private int verified;private Status status=Status.SEARCHING;
  private Reason reason=Reason.RESET,lastWait=Reason.RESET;
  private final long[] reasonCounts=new long[Reason.values().length];
@@ -56,7 +57,7 @@ public final class BubbleSession {
   rewardGeneration=Math.incrementExact(rewardGeneration);rewardActionId=0;
   rewardBeforeFrame=rewardAfterFrame=-1;rewardRemoved=rewardDropped=0;
   rewardContextValid=true;rewardAck=false;unknownReward();candidate=stable=before=null;expected=null;candidateAt=lastFrame=sentAt=ackAt=-1;verified=0;status=Status.SEARCHING;lateWaiting=lateRecoveryRevoked=false;
-  reason=lastWait=Reason.RESET;Arrays.fill(reasonCounts,0);observations=0;frameAge=sentAge=ackAge=candidateAge=-1;observedCells=expectedCells=mismatchedCells=-1;visionReason="none";}
+  reason=lastWait=Reason.RESET;consecutiveMissing=0;Arrays.fill(reasonCounts,0);observations=0;frameAge=sentAge=ackAge=candidateAge=-1;observedCells=expectedCells=mismatchedCells=-1;visionReason="none";}
  public boolean pending(){return before!=null;}
  public boolean paused(){return status==Status.PAUSED;}
  /** A soft pause may only accept exact visual proof for the still-pending shot. */
@@ -65,6 +66,9 @@ public final class BubbleSession {
  public boolean acknowledged(){return pending()&&ackAt>=0;}
  public Reason lastWait(){return lastWait;}
  public int verified(){return verified;}
+ /** Only fresh observation misses can retire an idle cached geometry. Never
+  * change the observer of a dispatched shot or restart a paused controller. */
+ public boolean mayReacquireGeometry(){return !pending()&&!paused()&&consecutiveMissing>=3;}
  /** Only the bounded reader's explanation is retained; no frame, pixels or board array enters the report. */
  public void visionReason(String value){
   if(value==null){visionReason="none";return;}
@@ -74,7 +78,7 @@ public final class BubbleSession {
  }
  /** A caller invalidating context may not later auto-resume this pending shot. */
  public void invalidateCandidate(){
-  clearCandidate();
+  consecutiveMissing=0;clearCandidate();
   if(pending()){
    rewardContextValid=false;unknownReward();
    lateRecoveryRevoked=true;
@@ -92,9 +96,10 @@ public final class BubbleSession {
    lateWaiting=ackAt>=0&&!lateRecoveryRevoked&&finalTimeoutMs>responseTimeoutMs;
    clearCandidate();return observed(Status.PAUSED,Reason.EXPIRED);
   }
-  if(frameAt<0||now<frameAt||now-frameAt>300||frameAt<=lastFrame){clearCandidate();return observed(waitingStatus(),Reason.STALE);}
+  if(frameAt<0||now<frameAt||now-frameAt>300||frameAt<=lastFrame){consecutiveMissing=0;clearCandidate();return observed(waitingStatus(),Reason.STALE);}
   lastFrame=frameAt;
-  if(board==null){clearCandidate();return observed(waitingStatus(),Reason.NULL_SCENE);}
+  if(board==null){consecutiveMissing=pending()?0:Math.min(3,consecutiveMissing+1);clearCandidate();return observed(waitingStatus(),Reason.NULL_SCENE);}
+  consecutiveMissing=0;
   if(pending()&&(ackAt<0||frameAt<=ackAt||frameAt-sentAt<350)){clearCandidate();return observed(waitingStatus(),ackAt<0||frameAt<=ackAt?Reason.BEFORE_ACK:Reason.SETTLING);}
   if(candidate==null||!candidate.same(board)){candidate=board;candidateAt=frameAt;candidateAge=age(now,frameAt);return observed(waitingStatus(),Reason.UNSTABLE);}
   if(frameAt-candidateAt<100)return observed(waitingStatus(),Reason.UNSTABLE);

@@ -457,6 +457,7 @@ public class PilotService extends AccessibilityService {
      note="AUTO_BOARD_GEOMETRY: обведите только квадратную сетку клеток";update();return;
     }
     if((selectedProfile==4||selectedProfile==5)&&!RegionPickerGeometry.readable2048(new GameViewport.Box(b.left,b.top,b.right,b.bottom))){note="2048: область 4×4 должна иметь разницу сторон не больше 8%";update();return;}
+    if(selectedProfile==9&&!BubbleVision.readableSize(b.width(),b.height())){note="Шипучка: область слишком мала · обведите ряды и пушку";update();return;}
     visualRoi=new Rect(b);manualVisualRoi=true;boardRoi=selectedProfile>=4?new Rect(b):null;if(selectedProfile==9)saveBubbleRegion(b);else if(gridSelected())saveGridRegion(b);sceneRecovery.reset();clearDiagnosticFrame();note="Область выбрана: "+b.width()+"×"+b.height()+" · нажмите Старт";update();}
    public void cancelled(){if(epoch!=gate.epoch())return;stop("Выбор области отменён");compact(false);}
   });
@@ -1177,18 +1178,18 @@ public class PilotService extends AccessibilityService {
  }
  private String bubbleKey(){return profileChoiceKey(target)+".area";}
  private void saveBubbleRegion(Rect area){
-  if(area==null||!armedBounds.contains(area))throw new IllegalArgumentException("bubble area");
+  if(area==null||!armedBounds.contains(area)||!BubbleVision.readableSize(area.width(),area.height()))throw new IllegalArgumentException("bubble area");
   String value="v1,"+armedBounds.width()+","+armedBounds.height()+","+(area.left-armedBounds.left)+","+(area.top-armedBounds.top)+","+(area.right-armedBounds.left)+","+(area.bottom-armedBounds.top);
   getSharedPreferences("bubble-puzzle",MODE_PRIVATE).edit().putString(bubbleKey(),value).apply();
  }
  private void loadBubbleRegion(){
-  if(manualVisualRoi&&visualRoi!=null&&armedBounds.contains(visualRoi))return;
+  if(manualVisualRoi&&visualRoi!=null&&armedBounds.contains(visualRoi)&&BubbleVision.readableSize(visualRoi.width(),visualRoi.height()))return;
   String saved=getSharedPreferences("bubble-puzzle",MODE_PRIVATE).getString(bubbleKey(),null);
   if(saved==null||saved.length()>100)return;
   try{
    String[] parts=saved.split(",",-1);if(parts.length!=7||!parts[0].equals("v1"))return;
    int width=Integer.parseInt(parts[1]),height=Integer.parseInt(parts[2]),left=Integer.parseInt(parts[3]),top=Integer.parseInt(parts[4]),right=Integer.parseInt(parts[5]),bottom=Integer.parseInt(parts[6]);
-   if(width!=armedBounds.width()||height!=armedBounds.height()||left<0||top<0||right>width||bottom>height||right-left<80||bottom-top<120)return;
+   if(width!=armedBounds.width()||height!=armedBounds.height()||left<0||top<0||right<=left||bottom<=top||right>width||bottom>height||!BubbleVision.readableSize(right-left,bottom-top))return;
    visualRoi=new Rect(armedBounds.left+left,armedBounds.top+top,armedBounds.left+right,armedBounds.top+bottom);manualVisualRoi=true;
   }catch(NumberFormatException malformed){/* Keep the saved value for diagnosis; never invent coordinates. */}
  }
@@ -1199,7 +1200,7 @@ public class PilotService extends AccessibilityService {
   if(!VisualGameTarget.allowed(target,getPackageName())){note="Выберите окно сторонней игры";update();return;}
   loadBubbleRegion();
   loadVisionTraining();
-  if(!manualVisualRoi||visualRoi==null||!armedBounds.contains(visualRoi)){note="Шипучка: выделите всю ширину игры от верхних шаров до пушки";update();selectVisualRegion();return;}
+  if(!manualVisualRoi||visualRoi==null||!armedBounds.contains(visualRoi)||!BubbleVision.readableSize(visualRoi.width(),visualRoi.height())){note="Шипучка: выделите всю ширину игры от верхних шаров до пушки";update();selectVisualRegion();return;}
   boardRoi=new Rect(visualRoi);saveBubbleRegion(boardRoi);bubbleSession.reset();bubbleDecisionReason="WAITING_INITIAL_BOARD";bubbleGeometry=null;
   gridMoves=gridVerified=0;gridResultVisible=gridSawAction=false;playingGrid=true;clearDiagnosticFrame();captureFrames=captureReads=captureDecisions=captureSent=captureCompleted=0;
   if(automatic())permit.grantSession(gate.epoch(),SystemClock.elapsedRealtime());
@@ -1225,6 +1226,12 @@ public class PilotService extends AccessibilityService {
    long frameAt=SystemClock.elapsedRealtime()-Math.max(0,SystemClock.uptimeMillis()-lastShotTimestamp);
    BubbleSession.Status status=bubbleSession.observe(read.board(),frameAt,SystemClock.elapsedRealtime());
    if(status==BubbleSession.Status.PAUSED){bubbleDecisionReason="WAITING_VISUAL_RESPONSE";note="Шипучка: "+(bubbleSession.acknowledged()?"Android завершил жест; ":"нет подтверждения Android; ")+bubbleWaitMessage(bubbleSession.lastWait())+" · продолжаю наблюдение без ввода. Старт — повторная проверка";update();scheduleGrid(epoch);return;}
+   if(!read.usable()&&bubbleGeometry!=null&&bubbleSession.mayReacquireGeometry()){
+    // Relearn on a later fresh screenshot. This branch never dispatches,
+    // clears a pending shot, changes ROI, or changes any guard/deadline.
+    bubbleGeometry=null;bubbleDecisionReason="REACQUIRE_IDLE_GEOMETRY";
+    note="Шипучка: заново ищу ряды и пушку · без ввода";update();scheduleGrid(epoch);return;
+   }
    if(status!=BubbleSession.Status.READY&&status!=BubbleSession.Status.VERIFIED){bubbleDecisionReason=read.usable()?"WAITING_STABLE_BOARD":"VISION_REJECTED";note=read.usable()?(bubbleSession.pending()?"Шипучка: проверяю попадание":"Шипучка: ожидаю второй устойчивый кадр"):read.reason();update();scheduleGrid(epoch);return;}
    // This witness is independent of Android's gesture callback.
    if(status==BubbleSession.Status.VERIFIED

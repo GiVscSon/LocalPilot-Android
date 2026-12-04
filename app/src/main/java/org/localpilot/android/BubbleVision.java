@@ -35,6 +35,7 @@ public final class BubbleVision {
   boolean round(){return width()>=7&&height()>=7&&width()/(float)height()>.80f&&width()/(float)height()<1.23f&&count/(float)(width()*height())>.52f;}
  }
  private BubbleVision(){}
+ public static boolean readableSize(int width,int height){return width>=80&&height>=120;}
  public static Read read(Pixels pixels,int width,int height,int left,int top,int right,int bottom,
    int excludedLeft,int excludedTop,int excludedRight,int excludedBottom,BubbleBoard previous){
   return read(pixels,width,height,left,top,right,bottom,excludedLeft,excludedTop,excludedRight,excludedBottom,previous,true);
@@ -47,7 +48,7 @@ public final class BubbleVision {
  /** Only a hint for searching a real observed ball. Cannot synthesize a ball. */
  public static Read read(Pixels pixels,int width,int height,int left,int top,int right,int bottom,
    int excludedLeft,int excludedTop,int excludedRight,int excludedBottom,BubbleBoard previous,boolean strict,float learnedLauncherFraction){
-  if(pixels==null||width<1||height<1||width>16_384||height>16_384||left<0||top<0||right>width||bottom>height||right-left<80||bottom-top<120)
+  if(pixels==null||width<1||height<1||width>16_384||height>16_384||left<0||top<0||right>width||bottom>height||!readableSize(right-left,bottom-top))
    throw new IllegalArgumentException("bubble image bounds");
   if(excludedLeft<right&&excludedRight>left&&excludedTop<bottom&&excludedBottom>top
     &&BubblePanelSafety.blocks(new BubblePanelSafety.Area(left,top,right,bottom),
