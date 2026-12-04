@@ -45,6 +45,11 @@ public final class JumperPolicy {
         if (dangerRight && !dangerLeft) return Action.TAP_LEFT;
         if (target == null) return Action.WAIT;
         float delta = JumperState.horizontalDistance(player.centerX(),target.centerX(),state.roiRight-state.roiLeft);
+        // A wide landing ledge does not require alignment with its center.
+        // If the visible body already fits inside the ledge, further steering
+        // can move it off a viable landing. Keep the existing danger checks.
+        float safeHalfWidth = target.width()*.5f - player.width()*.5f - 6f*scale;
+        if (safeHalfWidth >= 0 && Math.abs(delta) <= safeHalfWidth) return Action.WAIT;
         if (Math.abs(delta) <= trackTolerance*scale) return Action.WAIT;
         return delta < 0 ? Action.TAP_LEFT : Action.TAP_RIGHT;
     }
