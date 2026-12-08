@@ -23,6 +23,11 @@ public final class PanelDocking {
   }
  }
 
+ /** A board frame is usable only if the measured overlay is clear and unchanged. */
+ public static boolean captureLayoutUsable(long requestedRevision,long measuredRevision,boolean measuredClear){
+  return requestedRevision==measuredRevision&&measuredClear;
+ }
+
  /** Returns null when no safe location exists, never a partially overlapping panel. */
  public static Area choose(Area safe,Area current,Area roi,int gapPx){
   if(safe==null||current==null||roi==null||gapPx<0||gapPx>10000)throw new IllegalArgumentException("invalid docking geometry");

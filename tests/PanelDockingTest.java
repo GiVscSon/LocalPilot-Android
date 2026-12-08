@@ -20,6 +20,11 @@ public final class PanelDockingTest {
   return false;
  }
  public static void main(String[] args){
+  check(PanelDocking.captureLayoutUsable(8,8,true),"same clear overlay permits a frame");
+  check(!PanelDocking.captureLayoutUsable(8,8,false),"overlapping or unmeasurable overlay rejects a frame");
+  check(!PanelDocking.captureLayoutUsable(8,9,false),"drag into ROI rejects the old frame");
+  check(!PanelDocking.captureLayoutUsable(8,10,true),"drag into ROI and back still rejects the old frame");
+  check(PanelDocking.captureLayoutUsable(10,10,true),"fresh frame after docking can be used");
   // Actual dimensions are illustrative screen pixels, not saved user geometry.
   PanelDocking.Area phone=a(0,24,691,1512);
   for(int[] game:new int[][]{{10,430,680,1110},{60,700,645,1260},{205,420,505,720},{0,170,691,1100}}){
