@@ -71,14 +71,13 @@ public class PilotService extends AccessibilityService {
  private WindowCaptureRoute.Source lastRequestedCaptureRoute=WindowCaptureRoute.Source.DISPLAY;
  private final BrowserSceneGate browserSceneGate=new BrowserSceneGate();
  private DisplayGeometry displayGeometry;
- private WindowManager wm;private LinearLayout panel,controls,miniBar;private TextView miniState;private TextView state;private Button collapseButton;private boolean panelCompact,discoveringBoard;private WindowManager.LayoutParams layout;
- private final java.util.List<Button> manualControls=new java.util.ArrayList<>();
+ private WindowManager wm;private LinearLayout panel,controls,miniBar;private TextView miniState;private TextView state;private boolean panelCompact,discoveringBoard;private WindowManager.LayoutParams layout;
  private final java.util.concurrent.ExecutorService visionWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
  // Accessed only by visionWorker; reuse the bounded mirror copy between jobs.
  private int[] arcadePixelBuffer;
  private int[] visionPixels(Bitmap frame){int width=frame.getWidth(),height=frame.getHeight(),count=Math.multiplyExact(width,height);if(count>CaptureResolution.MAX_PIXELS)throw new IllegalArgumentException("capture pixel bound");if(arcadePixelBuffer==null||arcadePixelBuffer.length<count)arcadePixelBuffer=new int[count];frame.getPixels(arcadePixelBuffer,0,width,0,0,width,height);return arcadePixelBuffer;}
  private java.util.concurrent.Future<?> visionTask;private long visionRequest;private boolean visionPending;
- private boolean busy=false;private int autoLeft=0;private long deadline;private int demoVerified;private String target="";private Rect armedBounds=new Rect();private int nx=50,ny=65;
+ private boolean busy=false;private int autoLeft=0;private long deadline;private int demoVerified;private String target="";private Rect armedBounds=new Rect();
  private long lastPanelRender;
  private String lastGestureContext="none";
  private String note="STOP",uiStats="",lastStopReason="Нет остановок";
@@ -190,7 +189,7 @@ public class PilotService extends AccessibilityService {
  private long arcadeCaptureReadyAt;
  private volatile boolean jumperVisionPending;
  private boolean jumperConsentPending,jumperAwaitingVerification;
- private boolean jumperCalibrationPending;private long jumperLastFrameMs,jumperLastActionMs,jumperPendingActionMs;private float jumperPendingStartX;
+ private boolean jumperCalibrationPending;private long jumperLastFrameMs,jumperLastActionMs,jumperPendingActionMs;
  private JumperPolicy.Action jumperPendingAction=JumperPolicy.Action.WAIT;private JumperState jumperState;private final JumperTracking jumperTracking=new JumperTracking();
  private int jumperResponseFailures;private boolean jumperResponsePaused;
  private JumperVision.ColorProfile jumperColorProfile;private JumperCalibrationOverlay jumperCalibrationOverlay;
@@ -489,7 +488,7 @@ public class PilotService extends AccessibilityService {
 
 
  @Override protected void onServiceConnected(){CrashDiagnostics.phase("SERVICE_CONNECTED");instance=this;try{experience=new ExperienceStore(new java.io.File(getFilesDir(),"experience-v1.log"));}catch(java.io.IOException e){experience=null;}try{arcadeLearning=new ArcadeLearningStore(new java.io.File(getFilesDir(),"arcade-learning-v1.log"));}catch(java.io.IOException e){arcadeLearning=null;}try{journal=new RotatingJournal(new java.io.File(getFilesDir(),"audit-segments"),new java.io.File(getFilesDir(),"audit-v1.log"));}catch(java.io.IOException e){journal=null;}wm=(WindowManager)getSystemService(WINDOW_SERVICE);gate.stop();displayGeometry=readDisplayGeometry();showPanel();}
- public void showPanel(){if(destroying)return;if(panel!=null){restoreConsentPanel();compact(false);return;}selectedProfile=getSharedPreferences("panel",MODE_PRIVATE).getInt("profile",0);if(!VisualGameTarget.supportedProfile(selectedProfile))selectedProfile=0;gate.stop();consentPanelDetached=false;panelRegistered=false;panelCompact=false;controls=null;manualControls.clear();panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(8,4,8,4);panel.setBackgroundColor(0xA6202830);
+ public void showPanel(){if(destroying)return;if(panel!=null){restoreConsentPanel();compact(false);return;}selectedProfile=getSharedPreferences("panel",MODE_PRIVATE).getInt("profile",0);if(!VisualGameTarget.supportedProfile(selectedProfile))selectedProfile=0;gate.stop();consentPanelDetached=false;panelRegistered=false;panelCompact=false;controls=null;panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(8,4,8,4);panel.setBackgroundColor(0xA6202830);
   TextView header=new TextView(this);header.setText("LocalPilot · тянуть здесь");header.setTextColor(Color.WHITE);panel.addView(header);
   header.setOnTouchListener(new View.OnTouchListener(){float x,y;int ox,oy;public boolean onTouch(View v,android.view.MotionEvent e){if(layout==null)return true;if(e.getAction()==MotionEvent.ACTION_DOWN){x=e.getRawX();y=e.getRawY();ox=layout.x;oy=layout.y;return true;}if(e.getAction()==MotionEvent.ACTION_MOVE){layout.x=ox+(int)(e.getRawX()-x);layout.y=oy+(int)(e.getRawY()-y);updatePanelLayout();return true;}return true;}});
   state=new TextView(this);state.setTextColor(Color.WHITE);state.setTextSize(11);state.setMaxLines(8);panel.addView(state);
@@ -528,13 +527,6 @@ public class PilotService extends AccessibilityService {
   bubbleGeometry=null;gridPalette=null;clearDiagnosticFrame();sceneRecovery.reset();
   note=enabled?"Строгое распознавание включено":"Мягкое распознавание: только визуальные допуски; STOP и ROI обязательны";
   updateStrictVisionButton();update();
- }
- private void rebindVisionRoi(){
-  stop("Перепривязка ROI · STOP");bubbleGeometry=null;gridPalette=null;
-  visualRoi=null;manualVisualRoi=false;boardRoi=null;clearDiagnosticFrame();sceneRecovery.reset();
-  if(!bindSelectedWindow())return;
-  if(gridSelected())loadGridConfig();
-  selectVisualRegion();
  }
  private String visionScope(){
   return profileChoiceKey(target)+".vision."+selectedProfile
@@ -696,7 +688,7 @@ public class PilotService extends AccessibilityService {
   });
  }
  private void removeOverlay(View view){if(view!=null&&wm!=null)CaptureCleanup.run(()->wm.removeViewImmediate(view));}
- private void clearPanel(){panelLayoutRevision++;View old=panel;panel=null;controls=null;state=null;miniBar=null;miniState=null;collapseButton=null;strictVisionButton=null;layout=null;consentPanelDetached=false;panelRegistered=false;panelCompact=false;manualControls.clear();removeOverlay(old);}
+ private void clearPanel(){panelLayoutRevision++;View old=panel;panel=null;controls=null;state=null;miniBar=null;miniState=null;strictVisionButton=null;layout=null;consentPanelDetached=false;panelRegistered=false;panelCompact=false;removeOverlay(old);}
  /** A missing/stale WindowManager attachment never leaves input authority live. */
  private boolean updatePanelLayout(){
   if(panel==null||layout==null||wm==null||consentPanelDetached||destroying)return false;
@@ -718,14 +710,11 @@ public class PilotService extends AccessibilityService {
  }
  public void recoverPanel(){stop("Панель восстановлена · выберите окно игры");browserProfileConfirmed=false;confirmedProfileScope="";showPanel();if(layout!=null){layout.x=0;layout.y=dp(48);updatePanelLayout();}update();}
  private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
- private void row(String a,Runnable ar,String b,Runnable br){row(a,ar,b,br,false);}
- private void manualRow(String a,Runnable ar,String b,Runnable br){row(a,ar,b,br,true);}
- private void single(String label,Runnable callback){Button v=new Button(this);v.setText(label);v.setTextSize(12);v.setOnClickListener(x->callback.run());controls.addView(v,new LinearLayout.LayoutParams(-1,dp(40)));}
- private void row(String a,Runnable ar,String b,Runnable br,boolean needsInput){LinearLayout line=new LinearLayout(this);for(int i=0;i<2;i++){Button v=new Button(this);v.setText(i==0?a:b);v.setTextSize(12);Runnable r=i==0?ar:br;v.setOnClickListener(x->r.run());if(needsInput)manualControls.add(v);line.addView(v,new LinearLayout.LayoutParams(0,dp(40),1));}(controls==null?panel:controls).addView(line);}
+ private void row(String a,Runnable ar,String b,Runnable br){LinearLayout line=new LinearLayout(this);for(int i=0;i<2;i++){Button v=new Button(this);v.setText(i==0?a:b);v.setTextSize(12);Runnable r=i==0?ar:br;v.setOnClickListener(x->r.run());line.addView(v,new LinearLayout.LayoutParams(0,dp(40),1));}(controls==null?panel:controls).addView(line);}
  public void hidePanel(){try{stop("STOP");}finally{clearPanel();}}
  private String captureCounters(){return "Захват: кадры="+captureFrames+" · READ="+captureReads+" · решения="+captureDecisions+" · ввод="+captureSent+" · ACK="+captureCompleted+(playingJumper?" · MediaProjection pacerAccepted="+captureAcceptedFrames+" · skippedFrames="+captureSkippedFrames+" (pacing="+captureSkippedThrottle+", idle="+captureSkippedUnwanted+", clock="+captureSkippedClock+")":" · Accessibility capture (MediaProjection counters N/A)");}
  private void update(){
-  boolean inputReady=gate.armed()&&!gate.paused()&&permit.allows(gate.epoch(),SystemClock.elapsedRealtime());for(Button control:manualControls)control.setEnabled(inputReady&&!busy);
+  boolean inputReady=gate.armed()&&!gate.paused()&&permit.allows(gate.epoch(),SystemClock.elapsedRealtime());
   long renderNow=SystemClock.elapsedRealtime();if(playingJumper&&renderNow-lastPanelRender<100)return;lastPanelRender=renderNow;
   if(miniState!=null){
    String miniLabel=playingGrid
@@ -962,15 +951,12 @@ public class PilotService extends AccessibilityService {
   });
  }
  private boolean valid(ActionGate.Ticket t){return invalidReason(t)==null;}
- private void manual(int dx,int dy){if(autoLeft>0||playing2048||playingMini||playingJumper||playingGrid){stop("Авторежим остановлен; нажмите ещё раз");return;}if(!gate.armed()){note="Сначала нажмите «Привязать»";update();return;}if(!permit.allows(gate.epoch(),SystemClock.elapsedRealtime())){note="Нажмите «Разрешить ввод» для запуска";update();return;}float x=armedBounds.left+Math.min(.99f,nx/100f)*armedBounds.width(),y=armedBounds.top+Math.min(.99f,ny/100f)*armedBounds.height();send(x,y,x+dx*armedBounds.width()*.18f,y+dy*armedBounds.height()*.18f,gate.offer(SystemClock.elapsedRealtime()),null);}
  private boolean audit(SafeJournal.Event event,long request,long metric){return auditAt(event,request,metric,gate.epoch());}
  private boolean auditAt(SafeJournal.Event event,long request,long metric,long scope){try{if(journal==null)return false;journal.append(event,scope,request,SystemClock.elapsedRealtime(),metric);return true;}catch(java.io.IOException|RuntimeException e){journal=null;permit.revoke();note="Журнал недоступен: ввод заблокирован";return false;}}
  public byte[] exportAudit()throws java.io.IOException{stop("Экспорт: ввод остановлен");if(journal!=null)return journal.snapshot();throw new java.io.IOException("Журнал недоступен; исходник audit-v1.log сохранён");}
  private boolean automatic(){return getSharedPreferences(MainActivity.PREF,MODE_PRIVATE).getBoolean("auto_control",true);}
  public void setAutomatic(boolean enabled){getSharedPreferences(MainActivity.PREF,MODE_PRIVATE).edit().putBoolean("auto_control",enabled).apply();stop(enabled?"Автоуправление включено; выберите игру":"Только наблюдение");}
- private void allowManual(){if(busy||discoveringBoard||playingJumper)return;getSharedPreferences(MainActivity.PREF,MODE_PRIVATE).edit().putBoolean("auto_control",true).apply();if(!gate.armed())arm();if(gate.armed()){permit.grantSession(gate.epoch(),SystemClock.elapsedRealtime());note="Ввод включён до STOP";update();}}
 
- private void startJumper(){startVisualArcade(ArcadeProfile.ARI);}
  private void startVisualArcade(ArcadeProfile profile){
   if(busy||captureBusy||discoveringBoard||autoLeft>0||playing2048||playingMini||playingJumper||playingGrid){note="Сначала остановите другой режим";update();return;}
   if(profile==null||!requireScriptController(GameScriptCatalog.Controller.valueOf(profile.name())))return;
@@ -1094,22 +1080,6 @@ public class PilotService extends AccessibilityService {
   if(!updatePanelLayout())stop("Не удалось разместить панель STOP");
  }
 
- private void showJumperDiagnostics(){
-  if(captureProfile!=ArcadeProfile.ARI){showArcadeDiagnostics();return;}
-  if(jumperState==null||jumperState.player==null){showServiceDialog(new AlertDialog.Builder(this).setTitle("Прыгун Ари · диагностика")
-    .setMessage("Распознавание запускается после выбора игрового окна и разрешения захвата экрана. Графика игры должна соответствовать профилю.\n"+captureStartup.report())
-    .setPositiveButton("Понятно",null).create());return;}
-  JumperState s=jumperState;
-  String message="Игровое поле: "+s.frameWidth+"×"+s.frameHeight
-    +"\nУверенность: "+String.format(java.util.Locale.ROOT,"%.2f",s.confidence)
-    +"\nАри: "+Math.round(s.player.centerX())+", "+Math.round(s.player.centerY())
-    +" · vx="+Math.round(s.playerVx)+" px/s"
-    +"\nПлатформы: "+s.platforms.size()+" · шипы: "+s.hazards.size()
-    +"\nКадр: "+s.timestampMs+" мс"
-    +"\nКасание подтверждено: "+(jumperAwaitingVerification?"ожидание движения":"да/ещё не выполнялось");
-  showServiceDialog(new AlertDialog.Builder(this).setTitle("Прыгун Ари · диагностика").setMessage(message)
-    .setPositiveButton("Понятно",null).create());
- }
 
  private void chooseControlMode(){
   if(selectedProfile==9){note="Шипучка: удержать шар в пушке, навести и отпустить";update();return;}
@@ -1539,13 +1509,6 @@ public class PilotService extends AccessibilityService {
   try{return new JumperVision.ColorProfile(p,platform,hazard);}catch(IllegalArgumentException error){return null;}
  }
 
- private void startJumperCalibration(){
-  if(captureProfile!=ArcadeProfile.ARI){note="Трёхцветная калибровка предназначена для Прыгуна Ари";update();return;}
-  if(!playingJumper||!jumperCaptureReady){note="Запустите Прыгун Ари, затем откройте калибровку";update();return;}
-  if(busy){note="Дождитесь подтверждения текущего касания";update();return;}
-  if(jumperCalibrationOverlay!=null||jumperCalibrationPending)return;
-  jumperCalibrationPending=true;note="Ожидаю кадр для калибровки · нажмите Ари, платформу и шип";update();
- }
 
  private void showJumperCalibration(Bitmap frame){
   if(jumperCalibrationOverlay!=null){frame.recycle();return;}
@@ -1693,19 +1656,6 @@ public class PilotService extends AccessibilityService {
   },600);
  }
 
- private void showArcadeDiagnostics(){
-  ArcadeObservation s=arcadeState;
-  String text=s==null?"Запустите профиль на открытой игровой сцене.\n"+captureStartup.report():
-    (captureProfile==ArcadeProfile.TRAFFIC?"Машины: "+s.obstacles.size()+" · канистры: "+s.collectibles.size():"Объекты: "+s.obstacles.size())
-    +" · уверенность "+String.format(java.util.Locale.ROOT,"%.2f",s.confidence)
-    +"\nИгрок: "+(s.player==null?"не найден":Math.round(s.player.x()*100)+"% × "+Math.round(s.player.y()*100)+"%")
-    +"\nСкорость Y: "+String.format(java.util.Locale.ROOT,"%.2f",s.vy)
-    +"\nПодтверждено ответов на ввод: "+arcadeVerified
-    +"\nОжидается ответ: "+(arcadePending!=null)
-    +"\nЭто зрительная стратегия; игровой рекорд требует отдельной проверки.";
-  showServiceDialog(new AlertDialog.Builder(this).setTitle(captureProfile.label+" · диагностика")
-    .setMessage(text).setPositiveButton("Понятно",null).create());
- }
 
  private void analyzeArcadeFrame(Bitmap frame,long timestampMs){
   if(!playingJumper||!jumperCaptureReady||jumperVisionPending){frame.recycle();return;}
@@ -1954,7 +1904,7 @@ public class PilotService extends AccessibilityService {
    metrics.failure(StageMetrics.Stage.CAPTURE,"JUMPER_FRAME_STALE");
    note="Ари: кадр устарел · без касания, ожидаю следующий";update();return;
   }
-  jumperPendingAction=action;jumperPendingStartX=state.player.centerX();jumperPendingActionMs=now;
+  jumperPendingAction=action;jumperPendingActionMs=now;
   jumperLastActionMs=now;jumperAwaitingVerification=true;
   long policyStart=SystemClock.elapsedRealtimeNanos();metrics.attempt(StageMetrics.Stage.POLICY);
   metrics.record(StageMetrics.Stage.POLICY,SystemClock.elapsedRealtimeNanos()-policyStart);
@@ -2116,10 +2066,6 @@ public class PilotService extends AccessibilityService {
   note="Жду окно выбранной игры: "+label;update();final int nextWindow=window;final Rect nextBounds=bounds;
   handler.postDelayed(()->awaitInstalledTarget(expected,label,epoch,until,nextWindow,nextBounds),250);
  }
- private void startAutomaticGame(){
-  if(busy||captureBusy||discoveringBoard||autoLeft>0||playing2048||playingMini||playingJumper||playingGrid){note="Сначала остановите текущий режим";update();return;}
-  arm();if(!gate.armed())return;selectedProfile=4;startBoundDiscovery(gate.epoch());
- }
  private void startPickedProfile(){if(!getPackageName().equals(target))startSelected();else startBoundDiscovery(gate.epoch());}
  private void startBoundDiscovery(long epoch){permit.revoke();boardSearch.reset();discoveringBoard=true;compact(true);long generation=boardReadGeneration;afterPanelLayout(()->{if(generation==boardReadGeneration&&!focusPaused)findAutomaticBoard(epoch,SystemClock.elapsedRealtime()+1500);});}
  private void findAutomaticBoard(long epoch,long until){
@@ -2252,14 +2198,6 @@ public class PilotService extends AccessibilityService {
   return roi!=null&&!roi.isEmpty()&&!measured.isEmpty()&&!Rect.intersects(measured,roi);
  }
  private boolean captureEnabled(){return playing2048||playingMini||discoveringBoard||playingGrid;}
- private void selectBoard(){
-  if(busy||captureBusy||discoveringBoard||playing2048||playingMini||playingJumper||playingGrid||autoLeft>0||!gate.armed()){note="Сначала привяжите неподвижное окно";update();return;}
-  long epoch=gate.epoch();compact(true);final float[] start={0,0};final RectF box=new RectF();
-  picker=new View(this){Paint p=new Paint(3);@Override protected void onDraw(Canvas c){c.drawColor(0x55102030);p.setColor(Color.WHITE);p.setTextSize(dp(15));c.drawText("Обведите квадрат игрового поля. Вверху — отмена",dp(8),dp(35),p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(4);c.drawRect(box,p);p.setStyle(Paint.Style.FILL);}
-   @Override public boolean onTouchEvent(MotionEvent e){if(e.getAction()==MotionEvent.ACTION_DOWN){start[0]=e.getRawX();start[1]=e.getRawY();return true;}if(e.getAction()==MotionEvent.ACTION_MOVE||e.getAction()==MotionEvent.ACTION_UP){box.set(Math.min(start[0],e.getRawX()),Math.min(start[1],e.getRawY()),Math.max(start[0],e.getRawX()),Math.max(start[1],e.getRawY()));invalidate();if(e.getAction()==MotionEvent.ACTION_UP){Rect selected=new Rect();box.round(selected);if(picker!=null){wm.removeView(picker);picker=null;}compact(false);if(epoch!=gate.epoch())return true;if(start[1]<dp(65)||!armedBounds.contains(selected)||selected.width()<160||Math.abs(selected.width()-selected.height())>selected.width()*.08){note="Выделение отменено/поле не квадратное";update();return true;}boardRoi=selected;note="Поле выбрано. Выберите авторежим игры";update();}return true;}return true;}};
-  WindowManager.LayoutParams lp=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);lp.gravity=Gravity.TOP|Gravity.LEFT;wm.addView(picker,lp);
-  handler.postDelayed(()->{if(picker!=null&&epoch==gate.epoch())stop("Выделение: таймаут");},30000);
- }
  private interface BoardResult {void ready(Board2048 board,ActionGate.Ticket ticket,long captureMs);}
  private interface ImageResult {void ready(Bitmap bitmap,ActionGate.Ticket ticket,long captureMs);}
  private void retryBoardRead(long epoch,BoardResult result,String reason){
