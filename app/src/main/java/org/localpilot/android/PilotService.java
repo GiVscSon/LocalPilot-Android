@@ -119,6 +119,7 @@ public class PilotService extends AccessibilityService {
  }
  private final PixelBoardLocator.Stability boardSearch=new PixelBoardLocator.Stability();
  private int panelCoverRecoveryAttempts;
+ private long panelLayoutRevision;
  private int boardReadMisses;private long boardReadGeneration;
  /** Recover at most two independently proved no-response grid gestures per visual run. */
  private int gridSoftRecoveries;
@@ -505,7 +506,7 @@ public class PilotService extends AccessibilityService {
   miniState.setOnTouchListener(new View.OnTouchListener(){float sx,sy;int ox,oy;public boolean onTouch(View v,MotionEvent e){if(layout==null)return true;if(e.getAction()==MotionEvent.ACTION_DOWN){sx=e.getRawX();sy=e.getRawY();ox=layout.x;oy=layout.y;return true;}if(e.getAction()==MotionEvent.ACTION_MOVE){layout.x=ox+(int)(e.getRawX()-sx);layout.y=oy+(int)(e.getRawY()-sy);updatePanelLayout();return true;}return true;}});
   panel.addView(miniBar);
   layout=new WindowManager.LayoutParams(dp(240),WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);layout.gravity=Gravity.TOP|Gravity.LEFT;layout.x=0;layout.y=80;
-  panel.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)handler.post(()->{if(panel==view)updatePanelLayout();});});
+  panel.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot){panelLayoutRevision++;handler.post(()->{if(panel==view)updatePanelLayout();});}});
   updatePanelLayout();update();
  }
  private void visionControlsRow(){
@@ -695,7 +696,7 @@ public class PilotService extends AccessibilityService {
   });
  }
  private void removeOverlay(View view){if(view!=null&&wm!=null)CaptureCleanup.run(()->wm.removeViewImmediate(view));}
- private void clearPanel(){View old=panel;panel=null;controls=null;state=null;miniBar=null;miniState=null;collapseButton=null;strictVisionButton=null;layout=null;consentPanelDetached=false;panelRegistered=false;panelCompact=false;manualControls.clear();removeOverlay(old);}
+ private void clearPanel(){panelLayoutRevision++;View old=panel;panel=null;controls=null;state=null;miniBar=null;miniState=null;collapseButton=null;strictVisionButton=null;layout=null;consentPanelDetached=false;panelRegistered=false;panelCompact=false;manualControls.clear();removeOverlay(old);}
  /** A missing/stale WindowManager attachment never leaves input authority live. */
  private boolean updatePanelLayout(){
   if(panel==null||layout==null||wm==null||consentPanelDetached||destroying)return false;
@@ -706,6 +707,7 @@ public class PilotService extends AccessibilityService {
    layout.y=Math.max(0,Math.min(layout.y,Math.max(0,size.y-height-dp(24))));
    // addView registers synchronously, while isAttachedToWindow becomes true at
    // the first traversal. Repeated show/resize before that traversal must update.
+   panelLayoutRevision++;
    if(panelRegistered)wm.updateViewLayout(panel,layout);else{wm.addView(panel,layout);panelRegistered=true;}
    return true;
   }catch(RuntimeException|OutOfMemoryError error){
@@ -2307,7 +2309,8 @@ public class PilotService extends AccessibilityService {
    note="Захват уже выполняется · повторный запрос пропущен";update();return;
   }
   final Rect roi=new Rect(boardRoi);
-  if(!discoveringBoard&&panelOccludesCapture(roi)){
+  final boolean requireClearPanel=!discoveringBoard;
+  if(requireClearPanel&&panelOccludesCapture(roi)){
    // A user can drag the STOP panel back over the active board. Recover once
    // per armed session without making a gesture, without reading masked cells,
    // and only after the actual WindowManager layout no longer overlaps ROI.
@@ -2341,10 +2344,20 @@ public class PilotService extends AccessibilityService {
      "Окно и область снимка не согласованы");return;
   }
   lastRequestedCaptureRoute=route;
+  final long requestedPanelRevision=panelLayoutRevision;
   final long captureNs=SystemClock.elapsedRealtimeNanos();captureBusy=true;long request=SystemClock.elapsedRealtime();final long requestedUptime=SystemClock.uptimeMillis();final long requestId=++captureCounter;pendingCapture=requestId;captureTiming.request(requestId,request);
   TakeScreenshotCallback callback=new TakeScreenshotCallback(){
    @Override public void onSuccess(ScreenshotResult shot){captureTiming.callback(requestId,request,SystemClock.elapsedRealtime(),true,pendingCapture==requestId);android.hardware.HardwareBuffer buffer=shot.getHardwareBuffer();if(pendingCapture!=requestId){CaptureCleanup.run(buffer::close);return;}captureBusy=false;Bitmap hardware=null,bitmap=null;boolean captured=false;
-    try{if(epoch!=gate.epoch()||!captureEnabled()){metrics.cancelled(StageMetrics.Stage.CAPTURE);return;}if(boardRoi==null||!roi.equals(boardRoi)){failStage(StageMetrics.Stage.CAPTURE,"ROI_CHANGED","Область снимка изменилась");return;}if(!CaptureFreshness.valid(shot.getTimestamp(),requestedUptime,SystemClock.uptimeMillis(),lastShotTimestamp)){if(!retryCapture(epoch,result,"STALE_FRAME"))failStage(StageMetrics.Stage.CAPTURE,"STALE_FRAME","Снимок устарел/повторён после повторов");return;}long previousTimestamp=lastShotTimestamp;lastShotTimestamp=shot.getTimestamp();
+    try{if(epoch!=gate.epoch()||!captureEnabled()){metrics.cancelled(StageMetrics.Stage.CAPTURE);return;}if(boardRoi==null||!roi.equals(boardRoi)){failStage(StageMetrics.Stage.CAPTURE,"ROI_CHANGED","Область снимка изменилась");return;}
+     // The STOP overlay can move or reflow while Android is taking the shot.
+     // Pixels from that interval cannot prove a move, even if it moved back.
+     if(requireClearPanel&&!PanelDocking.captureLayoutUsable(requestedPanelRevision,panelLayoutRevision,
+       panelOutsideRoi(roi)&&!panelOccludesCapture(roi))){
+      if(!retryCapture(epoch,result,"PANEL_LAYOUT_CHANGED"))
+       failStage(StageMetrics.Stage.CAPTURE,"PANEL_LAYOUT_CHANGED","Панель двигалась во время снимка · уберите её с поля и повторите");
+      return;
+     }
+     if(!CaptureFreshness.valid(shot.getTimestamp(),requestedUptime,SystemClock.uptimeMillis(),lastShotTimestamp)){if(!retryCapture(epoch,result,"STALE_FRAME"))failStage(StageMetrics.Stage.CAPTURE,"STALE_FRAME","Снимок устарел/повторён после повторов");return;}long previousTimestamp=lastShotTimestamp;lastShotTimestamp=shot.getTimestamp();
      // Reject unexpected native geometry before allocating the software copy.
      // HardwareBuffer is not an Image.Plane; CPU readers still require ONE ARGB copy.
      Point size=new Point();wm.getDefaultDisplay().getRealSize(size);
