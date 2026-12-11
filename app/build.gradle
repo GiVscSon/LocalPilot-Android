@@ -86,7 +86,7 @@ android {
   minSdk 30
   targetSdk 35
   versionCode 58
-  if (biolabUpgradeFixture) versionCode 59
+  if (biolabUpgradeFixture) setVersionCode(59)
   versionName '0.8.6'
   testInstrumentationRunner captureAcceptance ? 'org.localpilot.android.CaptureAcceptanceInstrumentation' : (harnessRuntimeAcceptance ? 'org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation' : 'org.localpilot.android.PilotUiInstrumentation')
   buildConfigField 'boolean', 'EMBEDDED_GGUF', bundledGguf.toString()
