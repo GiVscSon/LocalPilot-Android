@@ -130,6 +130,13 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
+androidComponents {
+ beforeVariants(selector().withBuildType('debug')) { variant ->
+  // AGP encrypts dependency metadata with fresh randomness on each build.
+  variant.dependenciesInfo.includeInApk = false
+ }
+}
+
 // Share the already verified pinned JSNES assets; do not download a second core.
 tasks.named('preBuild').configure {
  dependsOn ':game-lab:bundleVerifiedNesEngine'
