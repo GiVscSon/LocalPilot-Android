@@ -13,6 +13,8 @@ if(captureAcceptance && harnessRuntimeAcceptance) throw new GradleException('Sel
 // CI-only x86_64 build of the same Java/JNI sources for a KVM emulator.
 // Never use this flag for a release APK or distribute this test derivative.
 def unifiedEmulatorAbi = providers.gradleProperty('unifiedEmulatorAbi').orElse('false').get().toBoolean()
+def biolabUpgradeFixture = providers.gradleProperty('biolabUpgradeFixture').orElse('false').get().toBoolean()
+if (biolabUpgradeFixture && !unifiedEmulatorAbi) throw new GradleException('BioLab upgrade fixture requires emulator-only ABI')
 if (unifiedEmulatorAbi && !unifiedModelLab) throw new GradleException('unifiedEmulatorAbi requires unifiedModelLab=true')
 if (unifiedEmulatorAbi && gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
  throw new GradleException('x86_64 emulator-only variant must never be built as release')
@@ -84,6 +86,7 @@ android {
   minSdk 30
   targetSdk 35
   versionCode 58
+  if (biolabUpgradeFixture) versionCode 59
   versionName '0.8.6'
   testInstrumentationRunner captureAcceptance ? 'org.localpilot.android.CaptureAcceptanceInstrumentation' : (harnessRuntimeAcceptance ? 'org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation' : 'org.localpilot.android.PilotUiInstrumentation')
   buildConfigField 'boolean', 'EMBEDDED_GGUF', bundledGguf.toString()
