@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import time
 import zipfile
@@ -67,7 +68,22 @@ def validate_cold_pair(before, after, observed_pid, stopped):
                 savedSha256=before['savedSha256'],nextSha256=before['nextSha256'],
                 storedSha256=before['storedSha256'],physicalDevice=False,releaseReady=False)
 
-def cold_process_acceptance(directory):
+def installed_version():
+    package = command('adb','shell','dumpsys','package',PACKAGE)
+    match = re.search(r'^\s*versionCode=(\d+)\b',package,re.MULTILINE)
+    if not match:
+        raise RuntimeError('Cannot read installed LocalPilot versionCode')
+    return int(match[1])
+
+def install_biolab_upgrade(apk):
+    old=installed_version()
+    command('adb','install','-r',str(apk),timeout=90)
+    new=installed_version()
+    if new<=old:
+        raise RuntimeError('Expected a strictly higher installed versionCode')
+    return {'oldVersionCode':old,'newVersionCode':new}
+
+def cold_process_acceptance(directory, upgrade_apk=None):
     instrument=PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation'
     marker='INSTRUMENTATION_STATUS: biolab_cold_ready='
     save_log=directory/'biolab-cold-save.txt'
@@ -96,11 +112,15 @@ def cold_process_acceptance(directory):
                 process.wait(timeout=20)
             finally:
                 if process.poll() is None:process.kill();process.wait(timeout=5)
+    versions=install_biolab_upgrade(upgrade_apk) if upgrade_apk is not None else None
     raw=command('adb','shell','am','instrument','-w','-e','mode','biolab-cold-restore',instrument,timeout=90)
     (directory/'biolab-cold-restore.txt').write_text(raw)
     prefix='INSTRUMENTATION_RESULT: evidence_json='
     after=json.loads(next(line[len(prefix):] for line in raw.splitlines() if line.startswith(prefix)))
-    return validate_cold_pair(before,after,pid,True)
+    proof=validate_cold_pair(before,after,pid,True)
+    if versions is not None:
+        proof.update(versions,result='ANDROID_BIOLAB_UPGRADE_PASS',upgradeDataPreserved=True)
+    return proof
 
 def research_acceptance(directory):
     instrument=PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation'
@@ -119,14 +139,27 @@ def research_acceptance(directory):
         raise RuntimeError('Unsupported research device claim')
     return evidence
 
-def main(apk, test_apk, output):
+def main(apk, test_apk, output, upgrade_apk=None):
     if '1' not in [command('adb','shell','getprop',key).strip() for key in ('ro.kernel.qemu','ro.boot.qemu')]:
         raise RuntimeError('Isolated AVD required')
     source=command('git','rev-parse','HEAD').strip()
     with zipfile.ZipFile(apk) as z:
         if json.loads(z.read('assets/localpilot-source.json'))['sourceSha']!=source:raise RuntimeError('App and test source differ')
+    if upgrade_apk is not None:
+        with zipfile.ZipFile(upgrade_apk) as z:
+            if json.loads(z.read('assets/localpilot-source.json'))['sourceSha']!=source:
+                raise RuntimeError('Upgrade fixture source differs')
     command('adb','install','-r',str(apk),timeout=90)
     command('adb','install','-r','-t',str(test_apk),timeout=90)
+    if upgrade_apk is not None:
+        output.parent.mkdir(parents=True,exist_ok=True)
+        proof=cold_process_acceptance(output.parent,upgrade_apk)
+        proof.update(sourceSha=source,baselineApkSha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
+                     upgradeApkSha256=hashlib.sha256(upgrade_apk.read_bytes()).hexdigest(),
+                     api=int(command('adb','shell','getprop','ro.build.version.sdk').strip()))
+        output.write_text(json.dumps(proof,indent=2)+'\n')
+        print('ANDROID_BIOLAB_UPGRADE_PASS '+json.dumps(proof))
+        return
     raw=command('adb','shell','am','instrument','-w',PACKAGE+'.test/org.localpilot.android.HarnessRuntimeAcceptanceInstrumentation',timeout=300)
     output.parent.mkdir(parents=True,exist_ok=True);(output.parent/'instrumentation.txt').write_text(raw)
     prefix='INSTRUMENTATION_RESULT: evidence_json='
@@ -140,7 +173,7 @@ def main(apk, test_apk, output):
     print('APPLICATION_RUNTIME_ANDROID_CONTRACT_PASS '+json.dumps(evidence))
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--apk',type=Path,required=True);p.add_argument('--test-apk',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
-    try:main(a.apk,a.test_apk,a.output)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--apk',type=Path,required=True);p.add_argument('--test-apk',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--upgrade-apk',type=Path);a=p.parse_args()
+    try:main(a.apk,a.test_apk,a.output,a.upgrade_apk)
     except Exception as error:
         a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(dict(result='FAIL',error=str(error)[:1600],releaseReady=False))+'\n');raise
