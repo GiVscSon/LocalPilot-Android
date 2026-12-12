@@ -1,4 +1,4 @@
-name: DOS RU 4.1 Lite ARM64
+name: DOS RU 4.2 Lite ARM64
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -55,19 +55,19 @@ jobs:
           javac -cp build/dos -d build/dos app/src/main/java/org/localpilot/android/DosDownload.java tools/dos/CheckLite.java
           java -ea -cp build/dos org.localpilot.android.CheckLite
           ./gradlew --no-daemon --max-workers=2 -PdosLite=true :app:assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk DOS-RU4.1-Lite.apk
-          apk=DOS-RU4.1-Lite.apk
+          cp app/build/outputs/apk/debug/app-debug.apk DOS-RU4.2-Lite.apk
+          apk=DOS-RU4.2-Lite.apk
           unzip -tq "$apk"
           unzip -Z1 "$apk" > build/dos/entries
           if grep -Ei '\.gguf$|/final.mdl$|/vosk-model-' build/dos/entries; then exit 1; fi
           for lib in libvosk libjnidispatch liblocalpilot_embedded; do grep -Fx "lib/arm64-v8a/$lib.so" build/dos/entries; done
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/aapt" dump badging "$apk" > build/dos/badging
-          grep "^package: name='org.localpilot.android.dev.dosru41lite'" build/dos/badging
+          grep "^package: name='org.localpilot.android.dev.dosru42lite'" build/dos/badging
           "$bt/apksigner" verify --verbose --print-certs "$apk"
           "$bt/zipalign" -c 4 "$apk"
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: DOS-RU41-Lite-ARM64
-          path: DOS-RU4.1-Lite.apk
+          name: DOS-RU42-Lite-ARM64
+          path: DOS-RU4.2-Lite.apk

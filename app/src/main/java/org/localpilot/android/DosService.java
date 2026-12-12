@@ -11,6 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DosService extends Service {
     static volatile String status="Готов к запуску", counters;
     static volatile boolean running;
+    static volatile String activeSource;
+    private String sourceLabel="Медиазвук";
     static volatile long session;
     static volatile DosSpeech speech;
     private final AtomicBoolean live=new AtomicBoolean();
@@ -25,7 +27,7 @@ public final class DosService extends Service {
         PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,DosService.class)
             .setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("DOS LIVE · Twitch").setContentText(label).setContentIntent(open)
+            .setContentTitle("DOS LIVE · "+sourceLabel).setContentText(label).setContentIntent(open)
             .setOnlyAlertOnce(true).setOngoing(true)
             .addAction(new Notification.Action.Builder(null,"Стоп",stop).build()).build();
     }
@@ -36,6 +38,13 @@ public final class DosService extends Service {
             return START_NOT_STICKY;
         }
         if(running) return START_NOT_STICKY;
+        String source=intent.getStringExtra("source");
+        if(source==null||source.isEmpty()){
+            status="Выберите источник звука";
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        activeSource=source;
         session++;
         running=true;
         live.set(true);
@@ -45,15 +54,25 @@ public final class DosService extends Service {
             getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL,"DOS LIVE",NotificationManager.IMPORTANCE_LOW));
             startForeground(7812,notice(status),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            int uid=getPackageManager().getApplicationInfo("tv.twitch.android.app",0).uid;
+            boolean all="*".equals(source);
+            int uid=android.os.Process.myUid();
+            if(all) sourceLabel="Все доступные медиа";
+            else {
+                android.content.pm.ApplicationInfo app=getPackageManager().getApplicationInfo(source,0);
+                if(app.uid==uid) throw new IllegalArgumentException("Выберите другое приложение");
+                uid=app.uid;
+                sourceLabel=app.loadLabel(getPackageManager()).toString();
+            }
             Intent grant=intent.getParcelableExtra("grant");
             projection=getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK,grant);
             if(projection==null) throw new IllegalStateException("Нет разрешения на захват");
             projection.registerCallback(new MediaProjection.Callback(){
                 @Override public void onStop(){ if(live.get()) stopSelf(); }
             },main);
-            AudioPlaybackCaptureConfiguration config=new AudioPlaybackCaptureConfiguration.Builder(projection)
-                .addMatchingUid(uid).addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            AudioPlaybackCaptureConfiguration.Builder filter=new AudioPlaybackCaptureConfiguration.Builder(projection);
+            if(all) filter.excludeUid(uid);
+            else filter.addMatchingUid(uid);
+            AudioPlaybackCaptureConfiguration config=filter.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                 .addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
             int min=AudioRecord.getMinBufferSize(48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0) throw new IllegalStateException("48 кГц недоступны");
@@ -124,6 +143,7 @@ public final class DosService extends Service {
         }
         if(projection!=null) projection.stop();
         counters=null;
+        activeSource=null;
         running=false;
         if(!status.startsWith("Ошибка")) status="Остановлено";
         super.onDestroy();

@@ -18,6 +18,10 @@ final class DosVoice {
         this.message=message;
         tts=new TextToSpeech(context.getApplicationContext(),status->{
             if(tts==null||status!=TextToSpeech.SUCCESS) return;
+            tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setAllowedCapturePolicy(android.media.AudioAttributes.ALLOW_CAPTURE_BY_NONE).build());
             Set<Voice> voices=tts.getVoices();
             if(voices==null) return;
             for(Voice v:voices){

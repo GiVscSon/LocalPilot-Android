@@ -91,7 +91,7 @@ android {
   buildConfigField 'boolean', 'EMBEDDED_GGUF', (lite || bundledGguf).toString()
   buildConfigField 'boolean', 'DOS_LITE', lite.toString()
   buildConfigField 'boolean', 'UNIFIED_MODELLAB', unifiedModelLab.toString()
-  manifestPlaceholders = [pilotTitle: lite ? "DOS RU 4.1 Lite" : (dosSpeech ? (bundledCatalog ? 'LocalPilot DOS RU 4' : 'LocalPilot DOS RU 3') : 'LocalPilot Standalone'), unifiedModelLabEnabled: unifiedModelLab.toString()]
+  manifestPlaceholders = [pilotTitle: lite ? "DOS RU 4.2 Lite" : (dosSpeech ? (bundledCatalog ? 'LocalPilot DOS RU 4' : 'LocalPilot DOS RU 3') : 'LocalPilot Standalone'), unifiedModelLabEnabled: unifiedModelLab.toString()]
   buildConfigField 'boolean', 'VULKAN_COMPILED', 'false'
   buildConfigField 'boolean', 'PRELOADED_MODELS', 'false'
   buildConfigField 'String', 'POCKET_SHA256', '\"\"'
@@ -134,8 +134,8 @@ android {
  if(lite){
    packaging { jniLibs { useLegacyPackaging = true } }
    if(bundledGguf || unifiedModelLab) throw new GradleException('Lite needs a separate build')
-   buildTypes.debug.applicationIdSuffix = '.dev.dosru41lite'
-   buildTypes.debug.versionNameSuffix = '-dos-ru41-lite'
+   buildTypes.debug.applicationIdSuffix = '.dev.dosru42lite'
+   buildTypes.debug.versionNameSuffix = '-dos-ru42-lite'
  }
  lint { checkTestSources true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -5,7 +5,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
-import android.net.Uri;
+import android.content.pm.ResolveInfo;
+import java.util.*;
 import android.os.*;
 import android.widget.*;
 
@@ -16,6 +17,76 @@ public final class DosActivity extends Activity {
     private CheckBox speech, cohost;
     private TextView reply,download,stats;
     private Spinner pace;
+    private String source;
+    private Button picker, start;
+    private TextView sourceHint;
+
+    private void displaySource(){
+        boolean all="*".equals(source);
+        String name="Все доступные медиа";
+        if(!all){
+            try { name=getPackageManager().getApplicationInfo(source,0).loadLabel(getPackageManager()).toString(); }
+            catch(PackageManager.NameNotFoundException gone){name="Недоступно · "+source;}
+        }
+        picker.setText("Источник · "+name+" ▾");
+        sourceHint.setText(all?
+            "Может звучать несколько приложений сразу. После запуска откройте любой эфир. Чтобы слышать только одно приложение, выберите его выше.":
+            "Захват только из "+name+". После запуска откройте там любой канал или видео.");
+        start.setText(all?"Начать анализ всех медиа":"Начать анализ · "+name);
+    }
+
+    private void chooseSource(){
+        if(DosService.running)return;
+        PackageManager pm=getPackageManager();
+        Intent apps=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Map<String,String> entries=new HashMap<>();
+        for(ResolveInfo item:pm.queryIntentActivities(apps,0)){
+            if(item.activityInfo==null || item.activityInfo.applicationInfo.uid==android.os.Process.myUid())continue;
+            String pkg=item.activityInfo.packageName;
+            entries.put(pkg,item.loadLabel(pm).toString());
+        }
+        List<String> keys=new ArrayList<>(entries.keySet());
+        keys.sort((x,y)->entries.get(x).compareToIgnoreCase(entries.get(y)));
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        EditText search=new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Название или пакет");
+        panel.addView(search);
+        ListView list=new ListView(this);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,(int)(getResources().getDisplayMetrics().heightPixels*0.55)));
+        ArrayList<String> visible=new ArrayList<>();
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1);
+        list.setAdapter(adapter);
+        Runnable update=()->{
+            String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            visible.clear();
+            adapter.clear();
+            visible.add("*");
+            adapter.add("Все доступные медиа");
+            for(String key:keys){
+                String title=entries.get(key)+"\n"+key;
+                if(title.toLowerCase(Locale.ROOT).contains(query)){visible.add(key);adapter.add(title);}
+            }
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable s){update.run();}
+        });
+        update.run();
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Откуда брать звук").setView(panel).setNegativeButton("Отмена",null).create();
+        list.setOnItemClickListener((parent,view,pos,id)->{
+            if(DosService.running)return;
+            source=visible.get(pos);
+            getPreferences(MODE_PRIVATE).edit().putString("source",source).apply();
+            displaySource();
+            dialog.dismiss();
+        });
+        dialog.show();
+
+    }
     private boolean requested;
     private EmbeddedGgufRuntime embedded;
     private LocalModelCore local;
@@ -26,6 +97,8 @@ public final class DosActivity extends Activity {
     private final Runnable refresh=new Runnable(){
         public void run(){
             status.setText(DosService.status);
+            picker.setEnabled(!DosService.running);
+            start.setEnabled(!DosService.running);
             DosSpeech current=DosService.speech;
             subtitles.setText(current==null?"":current.caption());
             reply.setText(DosService.reaction);
@@ -79,8 +152,15 @@ public final class DosActivity extends Activity {
             return insets;
         });
         setContentView(scroll);
-        label(box,"DOS LIVE · Twitch",26);
-        label(box,"Только звук приложения Twitch. Без микрофона и записи на диск. Перед запуском остановите игровой захват.",16);
+        label(box,"DOS LIVE · Трансляции",25);
+        source=DosService.activeSource;
+        if(source==null) source=state==null?getPreferences(MODE_PRIVATE).getString("source","*"):state.getString("source","*");
+        picker=new Button(this);
+        picker.setAllCaps(false);
+        picker.setOnClickListener(view->chooseSource());
+        box.addView(picker);
+        sourceHint=label(box,"",16);
+        label(box,"Без микрофона. Доступен только разрешённый приложениями звук.",14);
         status=label(box,DosService.status,20);
         if(BuildConfig.DOS_LITE){
             download=label(box,"",16);
@@ -110,9 +190,11 @@ public final class DosActivity extends Activity {
         if(BuildConfig.DOS_SPEECH)box.addView(pace);
         stats=label(box,"",15);
         reply=label(box,"",17);
-        button(box,"Запустить наблюдение",()->{ requested=speech.isChecked(); begin(); });
-        button(box,"Открыть Arrowwoods",()->startActivity(new Intent(Intent.ACTION_VIEW,
-            Uri.parse("https://www.twitch.tv/arrowwoods")).setPackage("tv.twitch.android.app")));
+        start=new Button(this);
+        start.setAllCaps(false);
+        start.setOnClickListener(view->{requested=speech.isChecked();begin();});
+        box.addView(start);
+        displaySource();
         button(box,"Стоп",()->{
             voice.stop();
             stopService(new Intent(this,DosService.class));
@@ -131,11 +213,12 @@ public final class DosActivity extends Activity {
         });
         label(box,"Соведущий обрабатывает речь на телефоне. Кнопка анализа ниже проверяет только уровень звука и тишину на английском.",16);
         if(!BuildConfig.DOS_LITE)button(box,"Выбор и проверка модели",()->startActivity(new Intent(this,LocalCoreActivity.class)));
-        button(box,BuildConfig.EMBEDDED_GGUF?"Анализ · встроенная модель":"Анализ · сервер на телефоне",this::analyze);
+        button(box,BuildConfig.EMBEDDED_GGUF?"Объяснить уровень звука":"Анализ · сервер на телефоне",this::analyze);
         result=label(box,"",16);
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
+        state.putString("source",source);
         state.putBoolean("speech",requested);
         state.putBoolean("cohost",cohost.isChecked());
         super.onSaveInstanceState(state);
@@ -171,7 +254,7 @@ public final class DosActivity extends Activity {
         if(code!=42) return;
         if(outcome!=RESULT_OK || data==null) { result.setText("Захват отменён"); return; }
         try {
-            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("pace",pace.getSelectedItemPosition()==0?8:pace.getSelectedItemPosition()==2?30:18).putExtra("speech",requested).putExtra("cohost",cohost.isChecked()));
+            startForegroundService(new Intent(this,DosService.class).putExtra("source",source).putExtra("grant",data).putExtra("pace",pace.getSelectedItemPosition()==0?8:pace.getSelectedItemPosition()==2?30:18).putExtra("speech",requested).putExtra("cohost",cohost.isChecked()));
             result.setText("");
         } catch(RuntimeException e){ result.setText(e.toString()); }
     }
