@@ -14,6 +14,8 @@ public class DosReplyTest {
   assert !DosReply.russian("How are you?",p);
   assert !DosReply.russian("Как же мы выиграли?",p);
   assert !DosReply.russian("А а а?",p);
+  assert !DosReply.russian("я вспоминал, что выигралы последний бой?",p);
+  assert !DosReply.russian("Следовательно, сейчас начнётся атака?","сейчас начнётся атака");
   assert DosReply.russian("Что решило исход боя?",p);
   assert r.choose(p,"bad").equals("А какой момент решил исход?");
   assert r.choose(p,"bad").isEmpty();
