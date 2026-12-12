@@ -19,6 +19,12 @@ android {
  }
 }
 
+androidComponents {
+ beforeVariants(selector().withBuildType('debug')) { variant ->
+  // AGP encrypts dependency metadata with fresh randomness on each build.
+  variant.dependenciesInfo.includeInApk = false
+ }
+}
 
 dependencies { implementation 'androidx.webkit:webkit:1.18.0' }
 
