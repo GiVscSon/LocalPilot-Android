@@ -2,6 +2,8 @@ import groovy.json.JsonSlurper
 
 plugins { id 'com.android.application' }
 
+def lite = providers.gradleProperty('dosLite').orElse('false').get().toBoolean()
+def dosSpeech = lite || providers.gradleProperty('dosSpeech').orElse('false').get().toBoolean()
 def bundledCatalog = providers.gradleProperty('bundleLocalModelCatalog').orElse('false').get().toBoolean()
 def bundledGguf = bundledCatalog || providers.gradleProperty('bundleLocalModel').orElse('false').get().toBoolean()
 // Opt-in single APK with GameLab, NES, and import/download-on-demand ModelLab.
@@ -60,6 +62,7 @@ android {
  // :game-lab remains an optional standalone test target for external
  // Accessibility acceptance, not a dependency for users of this APK.
  sourceSets { main {
+  java.srcDirs += [dosSpeech ? 'src/dosRu/java' : 'src/dosNone/java']
   java.srcDirs += ['../shared/src/main/java', '../game-lab/src/main/java']
   assets.srcDirs += ['../game-lab/src/main/assets', '../game-lab/build/generated/jsnes/assets']
   if (bundledGguf) assets.srcDirs += [rootProject.file('build/embedded-model-assets')]
@@ -72,21 +75,23 @@ android {
   // Drop backup archives and editor temp files from the installed APK.
   ignoreAssetsPattern = '!.svn:!.git:!.bak:!*.bak:!*~:!.*'
  }
- if (bundledGguf || unifiedModelLab) {
+ if (lite || bundledGguf || unifiedModelLab) {
   ndkVersion '27.2.12479018'
   externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
  }
  compileSdk 35
  defaultConfig {
+  buildConfigField 'boolean', 'DOS_SPEECH', dosSpeech.toString()
   applicationId 'org.localpilot.android'
   minSdk 30
   targetSdk 35
   versionCode 56
   versionName '0.8.4'
   testInstrumentationRunner captureAcceptance ? 'org.localpilot.android.CaptureAcceptanceInstrumentation' : 'org.localpilot.android.PilotUiInstrumentation'
-  buildConfigField 'boolean', 'EMBEDDED_GGUF', bundledGguf.toString()
+  buildConfigField 'boolean', 'EMBEDDED_GGUF', (lite || bundledGguf).toString()
+  buildConfigField 'boolean', 'DOS_LITE', lite.toString()
   buildConfigField 'boolean', 'UNIFIED_MODELLAB', unifiedModelLab.toString()
-  manifestPlaceholders = [unifiedModelLabEnabled: unifiedModelLab.toString()]
+  manifestPlaceholders = [pilotTitle: lite ? "DOS RU 4.2 Lite" : (dosSpeech ? (bundledCatalog ? 'LocalPilot DOS RU 4' : 'LocalPilot DOS RU 3') : 'LocalPilot Standalone'), unifiedModelLabEnabled: unifiedModelLab.toString()]
   buildConfigField 'boolean', 'VULKAN_COMPILED', 'false'
   buildConfigField 'boolean', 'PRELOADED_MODELS', 'false'
   buildConfigField 'String', 'POCKET_SHA256', '\"\"'
@@ -95,7 +100,7 @@ android {
   buildConfigField 'String', 'EMBEDDED_GGUF_SHA256',
       bundledGguf ? ('"' + bundledMetadata.sha256 + '"') : '""'
   buildConfigField 'long', 'EMBEDDED_GGUF_BYTES', bundledGguf ? (bundledMetadata.bytes + 'L') : '0L'
-  if (bundledGguf || unifiedModelLab) {
+  if (lite || bundledGguf || unifiedModelLab) {
     ndk { abiFilters unifiedEmulatorAbi ? 'x86_64' : 'arm64-v8a' }
   }
  }
@@ -123,8 +128,14 @@ android {
  if (bundledGguf) {
    // Separate APK identities prevent independently signed CI candidates
    // from conflicting with one another on the same Android device.
-   buildTypes.debug.applicationIdSuffix = bundledCatalog ? '.dev.offlinecatalog' : '.dev.mnnembedded'
-   buildTypes.debug.versionNameSuffix = bundledCatalog ? '-offline-catalog-candidate' : '-embedded-mnn-candidate'
+   buildTypes.debug.applicationIdSuffix = bundledCatalog ? (dosSpeech ? '.dev.dosru4' : '.dev.offlinecatalog') : (dosSpeech ? '.dev.dosru3' : '.dev.mnnembedded')
+   buildTypes.debug.versionNameSuffix = bundledCatalog ? (dosSpeech ? '-dos-ru4-test' : '-offline-catalog-candidate') : '-embedded-mnn-candidate'
+ }
+ if(lite){
+   packaging { jniLibs { useLegacyPackaging = true } }
+   if(bundledGguf || unifiedModelLab) throw new GradleException('Lite needs a separate build')
+   buildTypes.debug.applicationIdSuffix = '.dev.dosru42lite'
+   buildTypes.debug.versionNameSuffix = '-dos-ru42-lite'
  }
  lint { checkTestSources true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -169,4 +180,10 @@ tasks.register('writeSigningProvenance') {
 tasks.named('preBuild').configure { dependsOn tasks.named('writeSigningProvenance') }
 
 // NES WebView uses a virtual HTTPS origin for packaged assets.
-dependencies { implementation 'androidx.webkit:webkit:1.18.0' }
+dependencies {
+ implementation 'androidx.webkit:webkit:1.18.0'
+ if (dosSpeech) {
+  implementation 'net.java.dev.jna:jna:5.18.1@aar'
+  implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+ }
+}

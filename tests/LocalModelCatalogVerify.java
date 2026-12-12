@@ -38,6 +38,15 @@ class LocalModelCatalogVerify {
     throw new AssertionError("unsafe selected model fallback");
    if(cat.getMethod("defaultModel",boolean.class).invoke(null,true)!=vals[1])
     throw new AssertionError("Qwen should default in full catalogue");
+   var cohost=cat.getMethod("cohostModel",String.class,boolean.class);
+   if(cohost.invoke(null,null,true)!=vals[1]||
+      cohost.invoke(null,"qwen35",true)!=vals[1]||
+      cohost.invoke(null,"lfm350",true)!=vals[2]||
+      cohost.invoke(null,"pocket",true)!=vals[0]||
+      cohost.invoke(null,"lfmvl450",true)!=vals[1]||
+      cohost.invoke(null,"qwen35",false)!=vals[0]||
+      cohost.invoke(null,"bogus",true)!=vals[1])
+    throw new AssertionError("DOS cohost doesn't respect available text model");
    System.out.println("LOCAL_MODEL_CATALOG_PASS models="+vals.length+" imageProjector=paired");
   }
  }

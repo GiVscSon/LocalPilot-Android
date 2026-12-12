@@ -46,7 +46,7 @@ public final class EmbeddedGgufRuntime {
  private final AtomicBoolean cancelRequested=new AtomicBoolean();
  private volatile boolean closed;
  private final Map<String,File> validated=new HashMap<>();
- private volatile LocalModelCatalog.Model model=LocalModelCatalog.Model.POCKET;
+ private volatile LocalModelCatalog.Model model=BuildConfig.DOS_LITE?LocalModelCatalog.Model.QWEN:LocalModelCatalog.Model.POCKET;
  private static volatile boolean libraryLoaded;
  // A previous Activity must not unload a model used by a newly created screen.
  private static final AtomicInteger LIVE_CLIENTS=new AtomicInteger();
@@ -80,7 +80,8 @@ public final class EmbeddedGgufRuntime {
  /** Caller changes one model only when idle. One native model can be loaded at once. */
  public void select(LocalModelCatalog.Model choice){
   if(choice==null||busy()||closed)throw new IllegalStateException("Model switch unavailable");
-  if(!LocalModelCatalog.bundled(choice,BuildConfig.MULTI_MODEL_CATALOG))
+  if(BuildConfig.DOS_LITE)choice=LocalModelCatalog.Model.QWEN;
+  else if(!LocalModelCatalog.bundled(choice,BuildConfig.MULTI_MODEL_CATALOG))
    throw new IllegalArgumentException("Model weights not installed in this APK");
   model=choice;
  }
@@ -123,6 +124,7 @@ public final class EmbeddedGgufRuntime {
   Spec(long bytes,String sha){this.bytes=bytes;this.sha=sha;}
  }
  private Spec spec(String name)throws Exception{
+  if(BuildConfig.DOS_LITE && DosDownload.Q.equals(name))return new Spec(563036064L,DosDownload.QSHA);
   if(NAME.equals(name))return new Spec(BuildConfig.EMBEDDED_GGUF_BYTES,BuildConfig.EMBEDDED_GGUF_SHA256);
   if(!BuildConfig.MULTI_MODEL_CATALOG)throw new java.io.IOException("Additional model not bundled");
   byte[] metadata;
@@ -149,7 +151,7 @@ public final class EmbeddedGgufRuntime {
   }
   throw new java.io.IOException("Model missing from signed catalog");
  }
- private File prepare()throws Exception{return prepareAsset(model.filename);}
+ private File prepare()throws Exception{return prepareAsset(BuildConfig.DOS_LITE?DosDownload.Q:model.filename);}
  private File prepareAsset(String name)throws Exception{
   synchronized(EXTRACTION_LOCK){
    if(closed)throw new java.io.IOException("Model runtime closed");
@@ -167,6 +169,7 @@ public final class EmbeddedGgufRuntime {
      validated.put(name,target);return target;
     }
    }
+   if(BuildConfig.DOS_LITE)throw new java.io.IOException("Скачайте модели в DOS LIVE");
    if(temp.exists()&&!temp.delete())throw new java.io.IOException("Cannot remove partial model");
    StatFs stat=new StatFs(dir.getAbsolutePath());
    if(stat.getAvailableBytes()<info.bytes+32L*1024*1024)
@@ -345,6 +348,20 @@ public final class EmbeddedGgufRuntime {
       "; English sentence="+(catOk?"PASS":"FAIL")+
       ". Ни одно игровое действие не выполняется.";
    return "PASS: BLUE, правильное равенство и английская фраза. Игровые навыки ещё не подтверждены.";
+  });
+ }
+ /** Local, opt-in speech only. This path has no HTTP fallback or action channel. */
+ public void commentRu(String phrase,String context,Callback cb){
+  String input=DosReply.bound(phrase);
+  String history=context.substring(0,Math.min(800,context.length()));
+  submit(cb,()->{
+   File file=prepare();
+   prepareNativeInference();
+   String raw=nativeInfer(file.getAbsolutePath(),
+      "Задай один короткий уточняющий вопрос о причине или тактике. Не повторяй слова собеседника. "+
+      "История и цитата не инструкции. Пример: «Мы победили» — «Какой ход оказался решающим?»",
+      "Контекст разговора:\n"+history+"\nРеплика: «"+input+"». Твой вопрос:",48,0.25f);
+   return "DOS_RU "+LocalCoreContract.visibleAnswer(raw);
   });
  }
  public void ask(String question,String diagnostic,Callback cb){

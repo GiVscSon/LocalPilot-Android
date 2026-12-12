@@ -27,6 +27,12 @@ public final class LocalModelCatalog {
  public static Model defaultModel(boolean multiple){
   return multiple?Model.QWEN:Model.POCKET;
  }
+ /** Text-only cohost shares model settings; missing/vision defaults to Qwen when packaged. */
+ public static Model cohostModel(String selected,boolean multiple){
+  if(selected!=null)for(Model m:Model.values())
+   if(m.id.equals(selected)&&!m.vision()&&bundled(m,multiple))return m;
+  return defaultModel(multiple);
+ }
  public static boolean bundled(Model m,boolean multiple){
   return m==Model.POCKET||multiple;
  }

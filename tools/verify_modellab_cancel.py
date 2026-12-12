@@ -40,12 +40,21 @@ check("private static native void nativeResetInterrupt();" in app_runtime,
       "embedded LocalPilot adapter missing native reset declaration")
 check("private void prepareNativeInference()" in app_runtime,
       "embedded LocalPilot adapter has no safe request start")
-# The unified APK has four embedded jobs, two manual ModelLab jobs
+# The unified APK has five embedded jobs including DOS LIVE, two manual ModelLab jobs
 # and one bounded console-agent inference job. Every entrypoint must reset
 # only at job start and re-check STOP before entering JNI.
 check("public void proposeNesButton(" in app_runtime,
       "bounded console-agent inference entrypoint missing")
-check(app_runtime.count("prepareNativeInference();")==7,
+import re
+entries = ("text", "image", "proposeNesButton", "selfTest", "commentRu", "ask", "adviseStrategy", "analyzeImage")
+for name in entries:
+    methods = re.findall(r"public void "+name+r"\([^)]*\)\s*\{(.*?)(?=\n public |\n  public |\Z)", app_runtime, flags=re.S)
+    jobs = [m for m in methods if "prepareNativeInference();" in m]
+    check(len(jobs)==1, name+" needs one prepared inference job")
+    job = jobs[0]
+    call = re.search(r"native(?:Infer|AnalyzeImage)\(", job)
+    check(call is not None and job.index("prepareNativeInference();") < call.start(), name+" must prepare before JNI")
+check(app_runtime.count("prepareNativeInference();")==len(entries),
       "not every embedded or unified inference job resets stale cancellation")
 check("if(closed||cancelRequested.get()){\n   nativeInterrupt();" in app_runtime,
       "unified engine must re-interrupt when STOP races with JNI reset")
@@ -54,4 +63,4 @@ check("public synchronized boolean requestCancel()" in app_runtime and
       "in-app ModelLab STOP must interrupt the active native worker")
 check("NATIVE_JOB_ACTIVE.compareAndSet(false,true)" in app_runtime,
       "both embedded and unified jobs must share a process-global native lock")
-print("EMBEDDED_GGUF_CANCEL_COMPAT_PASS checks=6")
+print("EMBEDDED_GGUF_CANCEL_COMPAT_PASS checks=22")

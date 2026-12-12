@@ -67,6 +67,27 @@ jobs:
             -cp build/embedded-jvm org.localpilot.android.EmbeddedGgufRuntime \
             "$PWD/build/embedded-model-assets/models/MNN-Pocket-0.3B-Instruct-Q4_1.gguf" \
             2>&1 | tee build/reports/embedded-host-smoke.txt
+          javac --release 17 -cp build/embedded-jvm -d build/embedded-jvm \
+            app/src/main/java/org/localpilot/android/{DosReply,DosWait,DosMeter}.java \
+            tools/dos/{DosReplyTest,DosWaitTest,DosMeterTest,DosRussianProbe}.java
+          for test in DosReplyTest DosWaitTest DosMeterTest; do
+            java -ea -cp build/embedded-jvm "org.localpilot.android.$test"
+          done
+          java -Djava.library.path="$PWD/build/embedded-host-cmake" \
+            -cp build/embedded-jvm org.localpilot.android.DosRussianProbe \
+            "$PWD/build/embedded-model-assets/models/MNN-Pocket-0.3B-Instruct-Q4_1.gguf" \
+            2>&1 | tee -a build/reports/embedded-host-smoke.txt
+      - name: Bundle Russian speech model (Apache-2.0)
+        run: |
+          set -euo pipefail
+          model=vosk-model-small-ru-0.22
+          curl -fLSs --retry 3 --max-time 180 "https://alphacephei.com/vosk/models/$model.zip" -o "$RUNNER_TEMP/ru.zip"
+          echo "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  $RUNNER_TEMP/ru.zip" | sha256sum -c -
+          cp /usr/share/common-licenses/Apache-2.0 build/embedded-model-assets/licenses/Vosk-Apache-2.0.txt
+          echo "Vosk API and vosk-model-small-ru-0.22, Alpha Cephei, https://alphacephei.com/vosk/models/" > build/embedded-model-assets/licenses/Vosk-NOTICE.txt
+          unzip -q "$RUNNER_TEMP/ru.zip" "$model/*" -d build/embedded-model-assets
+          test -s "build/embedded-model-assets/$model/am/final.mdl"
+          test -s "build/embedded-model-assets/$model/graph/HCLr.fst"
       - name: Build arm64 APK with native inference and bundled weights
         shell: bash
         run: |
@@ -77,7 +98,7 @@ jobs:
           free -h
           ./gradlew --no-daemon --max-workers=2 --no-parallel \
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-            -PbundleLocalModel=true :app:assembleDebug
+            -PdosSpeech=true -PbundleLocalModel=true :app:assembleDebug
       - name: Verify native library, APK model checksum, packaging and signature
         shell: bash
         run: |
@@ -98,8 +119,11 @@ jobs:
           fi
           rm build/reports/liblocalpilot_embedded.so
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" \
-            | grep "^package: name='org.localpilot.android.dev.mnnembedded' "
+            | grep "^package: name='org.localpilot.android.dev.dosru3' "
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          unzip -tq "$APK" assets/vosk-model-small-ru-0.22/am/final.mdl
+          unzip -tq "$APK" lib/arm64-v8a/libvosk.so
+          unzip -tq "$APK" lib/arm64-v8a/libjnidispatch.so
           sha256sum "$APK" | tee build/reports/embedded-apk.sha256
       - name: Publish native inference smoke-test evidence
         if: always()

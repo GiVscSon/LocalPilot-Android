@@ -129,7 +129,14 @@ public final class LocalCoreActivity extends Activity {
     getSharedPreferences("models",MODE_PRIVATE).getString("selected",defaultModel.id));
   if(!LocalModelCatalog.bundled(previous,allModels))previous=LocalModelCatalog.Model.POCKET;
   picker.setSelection(previous.ordinal());
-  if(bundled())embedded.select(previous);
+  if(bundled() && embedded.selected()!=previous){
+   try { embedded.select(previous); }
+   catch(IllegalStateException busy){
+    previous=embedded.selected();
+    picker.setSelection(previous.ordinal());
+    connection.setText("Движок занят. Выбрана текущая модель.");
+   }
+  }
   TextView selected=label(layout,"Активна: "+previous.label+" · одновременно загружается одна модель.");
   button(layout,"Выбрать модель",()->{
    LocalModelCatalog.Model next=LocalModelCatalog.Model.values()[picker.getSelectedItemPosition()];
@@ -137,7 +144,7 @@ public final class LocalCoreActivity extends Activity {
     selected.setText("Эта модель отсутствует в установленном APK.");return;
    }
    try{
-    embedded.select(next);
+    if(embedded.selected()!=next) embedded.select(next);
     getSharedPreferences("models",MODE_PRIVATE).edit().putString("selected",next.id).apply();
     selected.setText("Выбрана: "+next.label+" · веса проверятся при первом запросе.");
    }catch(IllegalStateException error){
