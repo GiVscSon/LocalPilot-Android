@@ -78,6 +78,19 @@ jobs:
             "$PWD/build/embedded-model-assets/models/mmproj-LFM2.5-VL-450m-Q8_0.gguf" \
             2>&1 | tee build/reports/whole-catalog-native-smoke.txt
           grep -q NATIVE_MULTI_MODEL_AND_VISION_SMOKE_PASS build/reports/whole-catalog-native-smoke.txt
+      - name: Compare offline DOS reactions on identical Russian phrases
+        shell: bash
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/embedded-jvm -d build/embedded-jvm \
+            app/src/main/java/org/localpilot/android/DosReply.java tools/dos/DosRussianProbe.java
+          for model in MNN-Pocket-0.3B-Instruct-Q4_1 Qwen3.5-0.8B-Q4_0 LFM2.5-350M-Q4_0; do
+            java -Djava.library.path="$PWD/build/embedded-host-cmake" \
+              -cp build/embedded-jvm org.localpilot.android.DosRussianProbe \
+              "$PWD/build/embedded-model-assets/models/$model.gguf" \
+              2>&1 | tee -a build/reports/dos-ru-comparison.txt
+          done
+          test "$(grep -c '^DOS_PROBE ' build/reports/dos-ru-comparison.txt)" -eq 12
       - name: Build one ARM64 offline APK with every weight and the projector
         shell: bash
         run: |
@@ -110,6 +123,7 @@ jobs:
           retention-days: 14
           path: |
             build/reports/whole-catalog-native-smoke.txt
+            build/reports/dos-ru-comparison.txt
             build/reports/embedded-extra-models.json
             build/reports/offline-catalog-apk.sha256
       - name: Upload real fully preloaded ARM64 APK
