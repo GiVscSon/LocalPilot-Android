@@ -1,20 +1,107 @@
 package org.localpilot.android;
 
+import java.util.ArrayDeque;
+import java.util.Iterator;
 import java.util.Locale;
 
 final class DosReply {
-    private String previous="", lastReply="";
-    private long next;
-    boolean accept(String phrase,long now){
-        String key=phrase.trim().toLowerCase(Locale.ROOT);
-        if(now<next || key.length()<8 || key.equals(previous) || !key.contains(" ")) return false;
-        previous=key;
-        next=now+18000;
-        return true;
+    static final long TTL_MS=12000, COOLDOWN_MS=18000;
+    private static final int HISTORY=20, CONTEXT_CHARS=800;
+    static final class Utterance {
+        final long id;
+        final String text;
+        Utterance(long id,String text){this.id=id;this.text=text;}
     }
-    static boolean fresh(long start,long now,String original,String latest){
-        return now>=start && now-start<12000 && original.equals(latest);
+    static final class Turn {
+        final String phrase, context;
+        final long heard, started;
+        Turn(String phrase,String context,long heard,long started) {
+            this.phrase=phrase;this.context=context;this.heard=heard;this.started=started;
+        }
     }
+    static final class Line {
+        final String text;
+        final boolean model;
+        Line(String text,boolean model){this.text=text;this.model=model;}
+    }
+    private final ArrayDeque<String> history=new ArrayDeque<>();
+    private String lastReply="";
+    private long seen, next, heard;
+    private long cooldown=COOLDOWN_MS;
+    void pace(int seconds){cooldown=seconds==8||seconds==30?seconds*1000L:COOLDOWN_MS;}
+    private String latest="";
+    private Turn active, readyFor;
+    private Line ready;
+
+    // UI thread only. New final ASR events update the backlog; they do not
+    // invalidate the in-flight reply merely because the streamer kept talking.
+    void observe(Utterance event,long now) {
+        if(event==null||event.id<=seen) return;
+        seen=event.id;
+        String phrase=bound(event.text);
+        if(phrase.isEmpty()) return;
+        remember("Стример: "+phrase);
+        if(phrase.length()<8||!phrase.contains(" ")) return;
+        latest=phrase;
+        heard=now;
+    }
+    Turn begin(long now,boolean idle) {
+        expire(now);
+        if(!idle||active!=null||ready!=null||now<next||latest.isEmpty())return null;
+        if(now-heard>=TTL_MS){latest="";return null;}
+        StringBuilder context=new StringBuilder();
+        Iterator<String> items=history.descendingIterator();
+        while(items.hasNext()) {
+            String line=items.next();
+            if(context.length()+line.length()+1>CONTEXT_CHARS)break;
+            context.insert(0,line+"\n");
+        }
+        active=new Turn(latest,context.toString(),heard,now);
+        latest="";
+        return active;
+    }
+    void retry(Turn t) {
+        if(t!=active)return;
+        active=null;
+        if(latest.isEmpty()){latest=t.phrase;heard=t.heard;}
+    }
+    void complete(Turn t,String raw,long now) {
+        if(t!=active)return;
+        active=null;
+        if(now-t.started>=TTL_MS)return;
+        boolean model=russian(raw,t.phrase);
+        String text=choose(t.phrase,raw);
+        if(!text.isEmpty()){ready=new Line(text,model);readyFor=t;}
+    }
+    Line poll(long now,boolean speaking,boolean voiceAvailable) {
+        expire(now);
+        return !speaking&&voiceAvailable?ready:null;
+    }
+    boolean awaitingSpeech(){return ready!=null;}
+    void delivered(Line line,boolean queued,long now) {
+        if(line==null||line!=ready)return;
+        ready=null;readyFor=null;
+        if(queued){
+            lastReply=line.text;
+            next=now+cooldown;
+            remember("Соведущий: "+line.text);
+        }
+    }
+    void clear(){history.clear();latest="";active=null;ready=null;readyFor=null;lastReply="";seen=0;next=0;}
+    int historySize(){return history.size();}
+    private void expire(long now) {
+        if(readyFor!=null&&now-readyFor.started>=TTL_MS){ready=null;readyFor=null;}
+    }
+    private void remember(String text) {
+        if(history.size()==HISTORY)history.removeFirst();
+        history.addLast(text);
+    }
+    static String bound(String text) {
+        if(text==null)return "";
+        String clean=text.replaceAll("[\\p{Cntrl}]+"," ").trim();
+        return clean.substring(0,Math.min(clean.length(),220));
+    }
+
     static boolean russian(String answer,String phrase){
         String a=answer.trim().toLowerCase(Locale.ROOT);
         if(a.length()<9 || a.length()>120 || !a.matches("[а-яё ,.!?—…-]+") ||
@@ -51,7 +138,6 @@ final class DosReply {
             else return "";
         }
         if(lastReply.equalsIgnoreCase(a)) return "";
-        lastReply=a;
         return a;
     }
 }

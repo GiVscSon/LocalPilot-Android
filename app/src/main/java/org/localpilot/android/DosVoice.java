@@ -8,7 +8,11 @@ import java.util.function.Consumer;
 
 final class DosVoice {
     private TextToSpeech tts;
-    private boolean ready;
+    private volatile boolean ready;
+    private final java.util.concurrent.atomic.AtomicInteger started=new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger errors=new java.util.concurrent.atomic.AtomicInteger();
+    String stats(){return ready?"TTS · старт "+started+" · конец "+done+" · ошибки "+errors:"Офлайн-голос не готов";}
     private final Consumer<String> message;
     DosVoice(Context context,Consumer<String> message){
         this.message=message;
@@ -20,6 +24,11 @@ final class DosVoice {
                 if("ru".equals(v.getLocale().getLanguage())&&!v.isNetworkConnectionRequired()
                     && (v.getFeatures()==null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
                     && tts.setVoice(v)==TextToSpeech.SUCCESS){
+                    tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+                        public void onStart(String id){started.incrementAndGet();}
+                        public void onDone(String id){done.incrementAndGet();}
+                        public void onError(String id){errors.incrementAndGet();}
+                    });
                     ready=true;
                     break;
                 }
@@ -27,10 +36,13 @@ final class DosVoice {
         });
     }
     boolean available(){return ready && tts!=null && !tts.isSpeaking();}
-    void speak(String text){
-        if(!ready){message.accept("Проверьте наличие русского офлайн-голоса в настройках синтеза речи.");return;}
-        if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"dos-ru")==TextToSpeech.ERROR)
-            message.accept("Ошибка синтеза речи");
+    boolean speak(String text){
+        if(!ready){message.accept("Проверьте наличие русского офлайн-голоса в настройках синтеза речи.");return false;}
+        if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"dos-ru")!=TextToSpeech.SUCCESS){
+            errors.incrementAndGet(); message.accept("Ошибка синтеза речи");
+            return false;
+        }
+        return true;
     }
     void stop(){ if(tts!=null) tts.stop(); }
     void close(){ stop(); if(tts!=null) tts.shutdown(); tts=null; ready=false; }

@@ -6,7 +6,10 @@ import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 import java.io.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -36,6 +39,16 @@ final class DosSpeech implements AutoCloseable {
     String caption(){return caption+(dropped==0?"":" · пропущено пакетов: "+dropped);}
     private volatile boolean words;
     boolean speaking(){return words;}
+    private final ArrayDeque<DosReply.Utterance> finals=new ArrayDeque<>();
+    private synchronized void finalPhrase(long id,String text){
+        if(finals.size()==20)finals.removeFirst();
+        finals.addLast(new DosReply.Utterance(id,text));
+    }
+    synchronized List<DosReply.Utterance> drainFinals(){
+        List<DosReply.Utterance> copy=new ArrayList<>(finals);
+        finals.clear();
+        return copy;
+    }
     String phrase(){return phrase;}
 
     private static void copy(AssetManager assets,String path,File dest) throws IOException {
@@ -73,7 +86,7 @@ final class DosSpeech implements AutoCloseable {
                 queue.clear();
                 caption="Ожидание речи…";
                 int lastDrop=dropped;
-                long lastUpdate=0;
+                long lastUpdate=0, utteranceId=0;
                 while(active){
                     short[] frame=queue.poll(250,TimeUnit.MILLISECONDS);
                     if(frame==null) continue;
@@ -85,7 +98,7 @@ final class DosSpeech implements AutoCloseable {
                     String text=new JSONObject(end?recognizer.getResult():recognizer.getPartialResult())
                         .optString(end?"text":"partial","").trim();
                     words=!end&&!text.isEmpty();
-                    if(end&&!text.isEmpty()) phrase=text;
+                    if(end&&!text.isEmpty()){phrase=text;finalPhrase(++utteranceId,text);}
                     caption=!text.isEmpty()?text:phrase.isEmpty()?"Ожидание речи…":phrase;
                 }
             }

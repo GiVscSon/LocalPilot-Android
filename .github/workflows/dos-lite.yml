@@ -1,0 +1,71 @@
+name: DOS RU 4.1 Lite ARM64
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'tools/bundle_embedded_gguf.py'
+      - '.github/workflows/dos-lite.yml'
+      - 'docs/EMBEDDED_MNN_GGUF.ru.md'
+permissions:
+  contents: read
+jobs:
+  lite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK and native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-35' 'build-tools;35.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018'
+      - name: Validate negative packaging and checksum tests
+        run: |
+          python3 -m unittest discover -s tests -p 'test_embedded_gguf.py' -v
+          python3 -O -m unittest discover -s tests -p 'test_embedded_gguf.py' -v
+      - name: Fetch pinned official llama.cpp source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/llama.cpp
+          cd third_party/llama.cpp
+          git init
+          git remote add origin https://github.com/ggml-org/llama.cpp.git
+          git fetch --depth 1 origin 2b66bfbf7107e43f5cd2fe99802ff6e872e4c4d0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "2b66bfbf7107e43f5cd2fe99802ff6e872e4c4d0"
+      - name: Verify RU4 policy and build download-only APK
+        run: |
+          set -euo pipefail
+          mkdir -p build/dos
+          javac -d build/dos app/src/main/java/org/localpilot/android/DosReply.java tools/dos/DosReplyTest.java
+          java -ea -cp build/dos org.localpilot.android.DosReplyTest
+          ./gradlew --no-daemon --max-workers=2 -PdosLite=true :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk DOS-RU4.1-Lite.apk
+          apk=DOS-RU4.1-Lite.apk
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" > build/dos/entries
+          if grep -Ei '\.gguf$|/final.mdl$|/vosk-model-' build/dos/entries; then exit 1; fi
+          for lib in libvosk libjnidispatch liblocalpilot_embedded; do grep -Fx "lib/arm64-v8a/$lib.so" build/dos/entries; done
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt" dump badging "$apk" > build/dos/badging
+          grep "^package: name='org.localpilot.android.dev.dosru41lite'" build/dos/badging
+          "$bt/apksigner" verify --verbose --print-certs "$apk"
+          "$bt/zipalign" -c 4 "$apk"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DOS-RU41-Lite-ARM64
+          path: DOS-RU4.1-Lite.apk

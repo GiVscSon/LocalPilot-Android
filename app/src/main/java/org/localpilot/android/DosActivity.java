@@ -14,7 +14,8 @@ public final class DosActivity extends Activity {
     private TextView status, result, subtitles;
     private DosVoice voice;
     private CheckBox speech, cohost;
-    private TextView reply;
+    private TextView reply,download,stats;
+    private Spinner pace;
     private boolean requested;
     private EmbeddedGgufRuntime embedded;
     private LocalModelCore local;
@@ -28,6 +29,10 @@ public final class DosActivity extends Activity {
             DosSpeech current=DosService.speech;
             subtitles.setText(current==null?"":current.caption());
             reply.setText(DosService.reaction);
+            stats.setText(DosService.stats);
+            pace.setEnabled(!DosService.running);
+            if(download!=null)download.setText(DosDownload.status.isEmpty()?
+              (DosDownload.ready(getNoBackupFilesDir())?"Модели установлены":"Qwen + Vosk · около 609 МБ по Wi-Fi"):DosDownload.status);
             cohost.setEnabled(!DosService.running);
             if(DosService.running) cohost.setChecked(!DosService.reaction.isEmpty());
             speech.setEnabled(!DosService.running);
@@ -77,6 +82,14 @@ public final class DosActivity extends Activity {
         label(box,"DOS LIVE · Twitch",26);
         label(box,"Только звук приложения Twitch. Без микрофона и записи на диск. Перед запуском остановите игровой захват.",16);
         status=label(box,DosService.status,20);
+        if(BuildConfig.DOS_LITE){
+            download=label(box,"",16);
+            button(box,"Скачать / продолжить модели",()->{
+                if(!DosService.running) DosDownload.start(getNoBackupFilesDir());
+                else result.setText("Сначала остановите наблюдение");
+            });
+            button(box,"Пауза загрузки",()->{if(DosDownload.busy)DosDownload.paused=true;});
+        }
         speech=new CheckBox(this);
         speech.setText("Русские субтитры · офлайн");
         speech.setVisibility(BuildConfig.DOS_SPEECH?android.view.View.VISIBLE:android.view.View.GONE);
@@ -84,12 +97,18 @@ public final class DosActivity extends Activity {
         speech.setChecked(requested);
         box.addView(speech);
         cohost=new CheckBox(this);
-        cohost.setText("Голосовой соведущий · MNN + русский голос");
+        cohost.setText("Голосовой соведущий · выбранная модель + русский голос");
         cohost.setVisibility(BuildConfig.DOS_SPEECH?android.view.View.VISIBLE:android.view.View.GONE);
         cohost.setChecked(state!=null && state.getBoolean("cohost"));
         cohost.setOnCheckedChangeListener((v,on)->{ if(on) speech.setChecked(true); });
         speech.setOnCheckedChangeListener((v,on)->{ if(!on) cohost.setChecked(false); });
         box.addView(cohost);
+        pace=new Spinner(this);
+        pace.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Часто · 8 с","Обычно · 18 с","Редко · 30 с"}));
+        pace.setSelection(getPreferences(MODE_PRIVATE).getInt("pace",1));
+        if(BuildConfig.DOS_SPEECH)box.addView(pace);
+        stats=label(box,"",15);
         reply=label(box,"",17);
         button(box,"Запустить наблюдение",()->{ requested=speech.isChecked(); begin(); });
         button(box,"Открыть Arrowwoods",()->startActivity(new Intent(Intent.ACTION_VIEW,
@@ -111,7 +130,7 @@ public final class DosActivity extends Activity {
             else voice.speak(text);
         });
         label(box,"Соведущий обрабатывает речь на телефоне. Кнопка анализа ниже проверяет только уровень звука и тишину на английском.",16);
-        button(box,"Выбор и проверка модели",()->startActivity(new Intent(this,LocalCoreActivity.class)));
+        if(!BuildConfig.DOS_LITE)button(box,"Выбор и проверка модели",()->startActivity(new Intent(this,LocalCoreActivity.class)));
         button(box,BuildConfig.EMBEDDED_GGUF?"Анализ · встроенная модель":"Анализ · сервер на телефоне",this::analyze);
         result=label(box,"",16);
     }
@@ -123,6 +142,10 @@ public final class DosActivity extends Activity {
     }
 
     private void begin(){
+        if(BuildConfig.DOS_LITE && requested && (DosDownload.busy||!DosDownload.ready(getNoBackupFilesDir()))){
+            result.setText("Завершите загрузку Qwen и Vosk");return;
+        }
+        getPreferences(MODE_PRIVATE).edit().putInt("pace",pace.getSelectedItemPosition()).apply();
         if(DosService.running) return;
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 !=PackageManager.PERMISSION_GRANTED){
@@ -148,7 +171,7 @@ public final class DosActivity extends Activity {
         if(code!=42) return;
         if(outcome!=RESULT_OK || data==null) { result.setText("Захват отменён"); return; }
         try {
-            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("speech",requested).putExtra("cohost",cohost.isChecked()));
+            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("pace",pace.getSelectedItemPosition()==0?8:pace.getSelectedItemPosition()==2?30:18).putExtra("speech",requested).putExtra("cohost",cohost.isChecked()));
             result.setText("");
         } catch(RuntimeException e){ result.setText(e.toString()); }
     }
@@ -183,9 +206,9 @@ public final class DosActivity extends Activity {
         if(BuildConfig.EMBEDDED_GGUF){
 
             boolean all=BuildConfig.MULTI_MODEL_CATALOG;
-            LocalModelCatalog.Model model=LocalModelCatalog.find(getSharedPreferences("models",MODE_PRIVATE)
+            LocalModelCatalog.Model model=BuildConfig.DOS_LITE?LocalModelCatalog.Model.QWEN:LocalModelCatalog.find(getSharedPreferences("models",MODE_PRIVATE)
                 .getString("selected",LocalModelCatalog.defaultModel(all).id));
-            if(!LocalModelCatalog.bundled(model,all)) model=LocalModelCatalog.Model.POCKET;
+            if(!BuildConfig.DOS_LITE&&!LocalModelCatalog.bundled(model,all)) model=LocalModelCatalog.Model.POCKET;
             if(embedded.selected()!=model) embedded.select(model);
             embedded.ask(question,sample,text->show(ticket,text));
         } else {

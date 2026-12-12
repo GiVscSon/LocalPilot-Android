@@ -4,11 +4,17 @@ concurrency:
   cancel-in-progress: true
 on:
   workflow_dispatch:
+    inputs:
+      dos_ru4:
+        description: Build DOS RU 4 with Russian ASR and Qwen (test-only)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'app/**'
       - 'tools/bundle_optional_models.py'
       - 'tools/bundle_embedded_gguf.py'
+      - 'tools/dos/**'
       - '.github/workflows/offline-model-catalog.yml'
       - 'tests/LocalModelCatalogVerify.java'
 permissions:
@@ -83,7 +89,8 @@ jobs:
         run: |
           set -euo pipefail
           javac --release 17 -cp build/embedded-jvm -d build/embedded-jvm \
-            app/src/main/java/org/localpilot/android/DosReply.java tools/dos/DosRussianProbe.java
+            app/src/main/java/org/localpilot/android/DosReply.java tools/dos/{DosReplyTest,DosRussianProbe}.java
+          java -ea -cp build/embedded-jvm org.localpilot.android.DosReplyTest
           for model in MNN-Pocket-0.3B-Instruct-Q4_1 Qwen3.5-0.8B-Q4_0 LFM2.5-350M-Q4_0; do
             java -Djava.library.path="$PWD/build/embedded-host-cmake" \
               -cp build/embedded-jvm org.localpilot.android.DosRussianProbe \
@@ -91,6 +98,18 @@ jobs:
               2>&1 | tee -a build/reports/dos-ru-comparison.txt
           done
           test "$(grep -c '^DOS_PROBE ' build/reports/dos-ru-comparison.txt)" -eq 12
+      - name: Bundle verified Vosk Russian ASR for DOS RU 4
+        if: github.event_name == 'workflow_dispatch' && inputs.dos_ru4
+        shell: bash
+        run: |
+          set -euo pipefail
+          model=vosk-model-small-ru-0.22
+          curl -fLSs --retry 3 --max-time 180 "https://alphacephei.com/vosk/models/$model.zip" -o "$RUNNER_TEMP/ru.zip"
+          echo "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  $RUNNER_TEMP/ru.zip" | sha256sum -c -
+          cp /usr/share/common-licenses/Apache-2.0 build/embedded-model-assets/licenses/Vosk-Apache-2.0.txt
+          echo "Vosk API and $model, Alpha Cephei, https://alphacephei.com/vosk/models/" > build/embedded-model-assets/licenses/Vosk-NOTICE.txt
+          unzip -q "$RUNNER_TEMP/ru.zip" "$model/*" -d build/embedded-model-assets
+          test -s "build/embedded-model-assets/$model/am/final.mdl"
       - name: Build one ARM64 offline APK with every weight and the projector
         shell: bash
         run: |
@@ -98,7 +117,7 @@ jobs:
           free -h
           ./gradlew --no-daemon --max-workers=1 --no-parallel \
             -Dorg.gradle.jvmargs="-Xmx5120m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-            -PbundleLocalModelCatalog=true :app:assembleDebug
+            -PbundleLocalModelCatalog=true -PdosSpeech=${{ inputs.dos_ru4 == true }} :app:assembleDebug
       - name: Verify complete offline models, JNI, APK and signature
         shell: bash
         run: |
@@ -109,8 +128,13 @@ jobs:
           unzip -p "$APK" lib/arm64-v8a/liblocalpilot_embedded.so > build/reports/model-native.so
           readelf -h build/reports/model-native.so | grep -q 'Machine:.*AArch64'
           readelf -Ws build/reports/model-native.so | grep -q 'Java_org_localpilot_android_EmbeddedGgufRuntime_nativeAnalyzeImage'
+          suffix=offlinecatalog
+          if [[ "${{ inputs.dos_ru4 == true }}" == true ]]; then
+            suffix=dosru4
+            unzip -Z1 "$APK" | grep -Fx 'assets/vosk-model-small-ru-0.22/am/final.mdl'
+          fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" \
-            | grep "^package: name='org.localpilot.android.dev.offlinecatalog' "
+            | grep "^package: name='org.localpilot.android.dev.$suffix' "
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK" | tee build/reports/offline-catalog-apk.sha256
           ls -lh "$APK"
@@ -130,7 +154,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: LocalPilot-Qwen-LFM-Vision-Offline-${{ github.sha }}
+          name: ${{ inputs.dos_ru4 == true && 'LocalPilot-DOS-RU-4-ARM64-TEST-ONLY' || 'LocalPilot-Qwen-LFM-Vision-Offline' }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: error
           compression-level: 0

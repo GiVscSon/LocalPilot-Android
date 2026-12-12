@@ -68,6 +68,7 @@ public final class DosService extends Service {
             reaction="";
             if(speech!=null && BuildConfig.DOS_SPEECH && BuildConfig.EMBEDDED_GGUF &&
                     intent.getBooleanExtra("cohost",false)){
+                policy.pace(intent.getIntExtra("pace",18));
                 core=new EmbeddedGgufRuntime(this);
                 voice=new DosVoice(this,text->{if(live.get())reaction=text;});
                 reaction="Соведущий · жду завершённую фразу";
@@ -111,6 +112,7 @@ public final class DosService extends Service {
 
     @Override public synchronized void onDestroy(){
         live.set(false);
+        policy.clear(); stats="";
         if(core!=null){ core.requestCancel(); core.close(); }
         if(voice!=null) voice.close();
         reaction="";
@@ -129,52 +131,49 @@ public final class DosService extends Service {
     private boolean workerStarted;
     static volatile String reaction="";
     private DosVoice voice;
+    static volatile String stats="";
+    private int phrases,generated,templates;
+    private long elapsed;
     private EmbeddedGgufRuntime core;
     private final DosReply policy=new DosReply();
-    private String seen="", pending="", answer="";
-    private long started;
-    private boolean generating;
-
     private void tick(){
         DosSpeech asr=speech;
         if(core==null || asr==null || !live.get()) return;
         long now=SystemClock.elapsedRealtime();
-        String phrase=asr.phrase();
-        if(!pending.isEmpty()){
-            if(!DosReply.fresh(started,now,pending,phrase)){
-                pending="";
-                reaction="Реплика устарела · пропуск";
-            } else if(!asr.speaking() && voice.available()){
-                String line=policy.choose(phrase,answer);
-                pending="";
-                if(line.isEmpty()) reaction="Нет подходящего ответа · пропуск";
-                else {
-                    reaction=(DosReply.russian(answer,phrase)?"MNN · ":"Шаблон · ")+line;
-                    voice.speak(line);
-                }
-            } else if(!voice.available()) reaction="Ожидание русского офлайн-голоса";
+        for(DosReply.Utterance event:asr.drainFinals()){phrases++;policy.observe(event,now);}
+        stats="Фраз "+phrases+" · память "+policy.historySize()+"/20 · модель "+generated+" · шаблоны "+templates+" · запрос "+elapsed+" мс\n"+voice.stats();
+        DosReply.Line line=policy.poll(now,asr.speaking(),voice.available());
+        if(line!=null){
+            boolean queued=voice.speak(line.text);
+            policy.delivered(line,queued,now);
+            if(queued){if(line.model)generated++;else templates++;}
+            if(queued) reaction=(line.model?core.selected().label+" · ":"Шаблон · ")+line.text;
+        } else if(policy.awaitingSpeech()) {
+            reaction=voice.available()?"Жду паузу в речи":"Жду русский офлайн-голос";
         }
-        if(phrase.isEmpty() || phrase.equals(seen)) return;
-        seen=phrase;
-        if(generating || core.busy() || !policy.accept(phrase,now)) return;
-        started=now;
-        generating=true;
-        reaction="MNN обдумывает реплику…";
+        LocalModelCatalog.Model model=BuildConfig.DOS_LITE?LocalModelCatalog.Model.QWEN:LocalModelCatalog.cohostModel(
+            getSharedPreferences("models",MODE_PRIVATE).getString("selected",null),
+            BuildConfig.MULTI_MODEL_CATALOG);
+        DosReply.Turn turn=policy.begin(now,!core.busy());
+        if(turn==null)return;
         try {
-            core.commentRu(phrase,raw->{
+            if(core.selected()!=model)core.select(model);
+            reaction=model.label+" · обдумываю реплику…";
+            core.commentRu(turn.phrase,turn.context,raw->{
+                elapsed=SystemClock.elapsedRealtime()-turn.started;
                 if(!live.get()) return;
-                generating=false;
                 if(!raw.startsWith("DOS_RU ")){
-                    reaction="Ошибка MNN · "+raw;
-                    return;
+                    policy.complete(turn,"",SystemClock.elapsedRealtime());
+                    reaction="Ошибка "+model.label+" · "+raw;
+                } else {
+                    policy.complete(turn,raw.substring(7).trim(),SystemClock.elapsedRealtime());
+                    reaction=policy.awaitingSpeech()?"Ответ готов · жду паузу":"Нет свежего подходящего ответа";
                 }
-                answer=raw.substring(7).trim();
-                pending=phrase;
                 tick();
             });
         } catch(IllegalStateException busy){
-            generating=false;
-            reaction="Модель занята · пропуск";
+            policy.retry(turn);
+            reaction="Движок занят · жду освобождения";
         }
     }
     @Override public IBinder onBind(Intent intent){return null;}
