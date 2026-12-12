@@ -65,6 +65,13 @@ public final class DosService extends Service {
             if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
                 throw new IllegalStateException("Захват не запущен");
             if(intent.getBooleanExtra("speech",false)) speech=new DosSpeech(this);
+            reaction="";
+            if(speech!=null && BuildConfig.DOS_SPEECH && BuildConfig.EMBEDDED_GGUF &&
+                    intent.getBooleanExtra("cohost",false)){
+                core=new EmbeddedGgufRuntime(this);
+                voice=new DosVoice(this,text->{if(live.get())reaction=text;});
+                reaction="Соведущий · жду завершённую фразу";
+            }
             new Thread(this::read,"dos-meter").start();
             workerStarted=true;
         } catch(Exception error){ fail(error); }
@@ -91,6 +98,7 @@ public final class DosService extends Service {
                 String label=meter.label, data=meter.json;
                 main.post(()->{
                     if(!live.get()) return;
+                    tick();
                     counters=data;
                     status=label;
                     try { getSystemService(NotificationManager.class).notify(7812,notice(label)); }
@@ -103,6 +111,9 @@ public final class DosService extends Service {
 
     @Override public synchronized void onDestroy(){
         live.set(false);
+        if(core!=null){ core.requestCancel(); core.close(); }
+        if(voice!=null) voice.close();
+        reaction="";
         if(speech!=null) speech.close();
         speech=null;
         if(record!=null){
@@ -116,5 +127,55 @@ public final class DosService extends Service {
         super.onDestroy();
     }
     private boolean workerStarted;
+    static volatile String reaction="";
+    private DosVoice voice;
+    private EmbeddedGgufRuntime core;
+    private final DosReply policy=new DosReply();
+    private String seen="", pending="", answer="";
+    private long started;
+    private boolean generating;
+
+    private void tick(){
+        DosSpeech asr=speech;
+        if(core==null || asr==null || !live.get()) return;
+        long now=SystemClock.elapsedRealtime();
+        String phrase=asr.phrase();
+        if(!pending.isEmpty()){
+            if(!DosReply.fresh(started,now,pending,phrase)){
+                pending="";
+                reaction="Реплика устарела · пропуск";
+            } else if(!asr.speaking() && voice.available()){
+                String line=policy.choose(phrase,answer);
+                pending="";
+                if(line.isEmpty()) reaction="Нет подходящего ответа · пропуск";
+                else {
+                    reaction=(DosReply.russian(answer,phrase)?"MNN · ":"Шаблон · ")+line;
+                    voice.speak(line);
+                }
+            } else if(!voice.available()) reaction="Ожидание русского офлайн-голоса";
+        }
+        if(phrase.isEmpty() || phrase.equals(seen)) return;
+        seen=phrase;
+        if(generating || core.busy() || !policy.accept(phrase,now)) return;
+        started=now;
+        generating=true;
+        reaction="MNN обдумывает реплику…";
+        try {
+            core.commentRu(phrase,raw->{
+                if(!live.get()) return;
+                generating=false;
+                if(!raw.startsWith("DOS_RU ")){
+                    reaction="Ошибка MNN · "+raw;
+                    return;
+                }
+                answer=raw.substring(7).trim();
+                pending=phrase;
+                tick();
+            });
+        } catch(IllegalStateException busy){
+            generating=false;
+            reaction="Модель занята · пропуск";
+        }
+    }
     @Override public IBinder onBind(Intent intent){return null;}
 }

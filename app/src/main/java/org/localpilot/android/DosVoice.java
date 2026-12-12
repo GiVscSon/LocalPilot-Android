@@ -26,6 +26,7 @@ final class DosVoice {
             }
         });
     }
+    boolean available(){return ready && tts!=null && !tts.isSpeaking();}
     void speak(String text){
         if(!ready){message.accept("Проверьте наличие русского офлайн-голоса в настройках синтеза речи.");return;}
         if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"dos-ru")==TextToSpeech.ERROR)

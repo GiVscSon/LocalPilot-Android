@@ -13,7 +13,8 @@ public final class DosActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private TextView status, result, subtitles;
     private DosVoice voice;
-    private CheckBox speech;
+    private CheckBox speech, cohost;
+    private TextView reply;
     private boolean requested;
     private EmbeddedGgufRuntime embedded;
     private LocalModelCore local;
@@ -26,6 +27,9 @@ public final class DosActivity extends Activity {
             status.setText(DosService.status);
             DosSpeech current=DosService.speech;
             subtitles.setText(current==null?"":current.caption());
+            reply.setText(DosService.reaction);
+            cohost.setEnabled(!DosService.running);
+            if(DosService.running) cohost.setChecked(!DosService.reaction.isEmpty());
             speech.setEnabled(!DosService.running);
             if(DosService.running) speech.setChecked(current!=null);
             if(inFlight && (!DosService.running || analysisSession!=DosService.session)){
@@ -79,6 +83,14 @@ public final class DosActivity extends Activity {
         requested=state!=null && state.getBoolean("speech");
         speech.setChecked(requested);
         box.addView(speech);
+        cohost=new CheckBox(this);
+        cohost.setText("Голосовой соведущий · MNN + русский голос");
+        cohost.setVisibility(BuildConfig.DOS_SPEECH?android.view.View.VISIBLE:android.view.View.GONE);
+        cohost.setChecked(state!=null && state.getBoolean("cohost"));
+        cohost.setOnCheckedChangeListener((v,on)->{ if(on) speech.setChecked(true); });
+        speech.setOnCheckedChangeListener((v,on)->{ if(!on) cohost.setChecked(false); });
+        box.addView(cohost);
+        reply=label(box,"",17);
         button(box,"Запустить наблюдение",()->{ requested=speech.isChecked(); begin(); });
         button(box,"Открыть Arrowwoods",()->startActivity(new Intent(Intent.ACTION_VIEW,
             Uri.parse("https://www.twitch.tv/arrowwoods")).setPackage("tv.twitch.android.app")));
@@ -98,7 +110,7 @@ public final class DosActivity extends Activity {
             if(text.isEmpty()) result.setText("Пока нет завершённой фразы");
             else voice.speak(text);
         });
-        label(box,"Модель получает только уровень и длительность тишины. Ответ на английском относится к моменту запроса.",16);
+        label(box,"Соведущий обрабатывает речь на телефоне. Кнопка анализа ниже проверяет только уровень звука и тишину на английском.",16);
         button(box,"Выбор и проверка модели",()->startActivity(new Intent(this,LocalCoreActivity.class)));
         button(box,BuildConfig.EMBEDDED_GGUF?"Анализ · встроенная модель":"Анализ · сервер на телефоне",this::analyze);
         result=label(box,"",16);
@@ -106,6 +118,7 @@ public final class DosActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state){
         state.putBoolean("speech",requested);
+        state.putBoolean("cohost",cohost.isChecked());
         super.onSaveInstanceState(state);
     }
 
@@ -135,7 +148,7 @@ public final class DosActivity extends Activity {
         if(code!=42) return;
         if(outcome!=RESULT_OK || data==null) { result.setText("Захват отменён"); return; }
         try {
-            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("speech",requested));
+            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("speech",requested).putExtra("cohost",cohost.isChecked()));
             result.setText("");
         } catch(RuntimeException e){ result.setText(e.toString()); }
     }

@@ -34,6 +34,8 @@ final class DosSpeech implements AutoCloseable {
     }
 
     String caption(){return caption+(dropped==0?"":" · пропущено пакетов: "+dropped);}
+    private volatile boolean words;
+    boolean speaking(){return words;}
     String phrase(){return phrase;}
 
     private static void copy(AssetManager assets,String path,File dest) throws IOException {
@@ -75,13 +77,14 @@ final class DosSpeech implements AutoCloseable {
                 while(active){
                     short[] frame=queue.poll(250,TimeUnit.MILLISECONDS);
                     if(frame==null) continue;
-                    if(lastDrop!=dropped){ recognizer.reset(); lastDrop=dropped; }
+                    if(lastDrop!=dropped){ words=false; phrase=""; recognizer.reset(); lastDrop=dropped; }
                     boolean end=recognizer.acceptWaveForm(frame,frame.length);
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(!end && now-lastUpdate<250) continue;
                     lastUpdate=now;
                     String text=new JSONObject(end?recognizer.getResult():recognizer.getPartialResult())
                         .optString(end?"text":"partial","").trim();
+                    words=!end&&!text.isEmpty();
                     if(end&&!text.isEmpty()) phrase=text;
                     caption=!text.isEmpty()?text:phrase.isEmpty()?"Ожидание речи…":phrase;
                 }
