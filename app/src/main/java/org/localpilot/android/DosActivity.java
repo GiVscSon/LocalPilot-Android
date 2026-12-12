@@ -18,6 +18,9 @@ public final class DosActivity extends Activity {
     private EmbeddedGgufRuntime embedded;
     private LocalModelCore local;
     private int epoch;
+    private long analysisSession;
+    private boolean inFlight;
+    private final DosWait queue=new DosWait();
     private final Runnable refresh=new Runnable(){
         public void run(){
             status.setText(DosService.status);
@@ -25,6 +28,11 @@ public final class DosActivity extends Activity {
             subtitles.setText(current==null?"":current.caption());
             speech.setEnabled(!DosService.running);
             if(DosService.running) speech.setChecked(current!=null);
+            if(inFlight && (!DosService.running || analysisSession!=DosService.session)){
+                closeModel();
+                result.setText("Сеанс завершён");
+            }
+            if(queue.pending()) dispatchAnalysis();
             ui.postDelayed(this,500);
         }
     };
@@ -133,33 +141,65 @@ public final class DosActivity extends Activity {
     }
 
     private void analyze(){
+        if(inFlight || queue.pending()) return;
+        if(DosService.counters==null){
+            result.setText("Сначала запустите наблюдение и дождитесь измерения.");
+            return;
+        }
+        if(BuildConfig.EMBEDDED_GGUF && embedded==null) embedded=new EmbeddedGgufRuntime(this);
+        queue.begin(SystemClock.elapsedRealtime(),DosService.session);
+        dispatchAnalysis();
+    }
+
+    private void dispatchAnalysis(){
         String sample=DosService.counters;
-        if(sample==null){ result.setText("Сначала запустите наблюдение и дождитесь измерения."); return; }
-        if((embedded!=null && embedded.busy()) || (local!=null && local.busy())) return;
+        boolean busy=embedded!=null?embedded.busy():local!=null && local.busy();
+        switch(queue.poll(SystemClock.elapsedRealtime(),DosService.session,
+                DosService.running && sample!=null,busy)){
+            case IDLE: return;
+            case STOPPED: result.setText("Наблюдение остановлено"); return;
+            case EXPIRED: result.setText("Движок занят более 15 с. Завершите проверку модели и повторите анализ."); return;
+            case WAIT: result.setText("Движок занят. Повторю автоматически в течение 15 с."); return;
+            case RUN: break;
+        }
         int ticket=++epoch;
+        analysisSession=DosService.session;
+        try {
         String question="Explain the measured audio level and quiet duration in one sentence. Silence threshold is -65 dBFS. Never infer speech, content or cause.";
         result.setText("Анализ…");
         if(BuildConfig.EMBEDDED_GGUF){
-            if(embedded==null) embedded=new EmbeddedGgufRuntime(this);
+
             boolean all=BuildConfig.MULTI_MODEL_CATALOG;
             LocalModelCatalog.Model model=LocalModelCatalog.find(getSharedPreferences("models",MODE_PRIVATE)
                 .getString("selected",LocalModelCatalog.defaultModel(all).id));
             if(!LocalModelCatalog.bundled(model,all)) model=LocalModelCatalog.Model.POCKET;
-            embedded.select(model);
+            if(embedded.selected()!=model) embedded.select(model);
             embedded.ask(question,sample,text->show(ticket,text));
         } else {
             if(local==null) local=new LocalModelCore();
             local.ask(question,sample,text->show(ticket,text));
         }
+        inFlight=true;
+        queue.clear();
+        } catch(IllegalStateException contention){
+            result.setText("Движок пока недоступен. Повторю автоматически.");
+        } catch(RuntimeException failure){
+            queue.clear();
+            result.setText("Анализ недоступен · "+failure.getMessage());
+        }
     }
 
     private void show(int ticket,String text){
-        if(ticket==epoch) result.setText(text);
+        if(ticket!=epoch) return;
+        inFlight=false;
+        result.setText(DosService.running && analysisSession==DosService.session?text:"Сеанс завершён");
     }
 
     private void closeModel(){
         epoch++;
-        if(embedded!=null) embedded.close();
+        queue.clear();
+        inFlight=false;
+        if(embedded!=null){ embedded.requestCancel(); embedded.close(); }
         if(local!=null) local.close();
         embedded=null;
         local=null;

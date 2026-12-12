@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DosService extends Service {
     static volatile String status="Готов к запуску", counters;
     static volatile boolean running;
+    static volatile long session;
     static volatile DosSpeech speech;
     private final AtomicBoolean live=new AtomicBoolean();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -35,6 +36,7 @@ public final class DosService extends Service {
             return START_NOT_STICKY;
         }
         if(running) return START_NOT_STICKY;
+        session++;
         running=true;
         live.set(true);
         counters=null;
