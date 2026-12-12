@@ -5,6 +5,7 @@
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <queries>
+  <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
   <package android:name="tv.twitch.android.app"/>
   <package android:name="org.localpilot.gamelab"/>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>

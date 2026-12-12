@@ -11,13 +11,20 @@ import android.widget.*;
 
 public final class DosActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private TextView status, result;
+    private TextView status, result, subtitles;
+    private DosVoice voice;
+    private CheckBox speech;
+    private boolean requested;
     private EmbeddedGgufRuntime embedded;
     private LocalModelCore local;
     private int epoch;
     private final Runnable refresh=new Runnable(){
         public void run(){
             status.setText(DosService.status);
+            DosSpeech current=DosService.speech;
+            subtitles.setText(current==null?"":current.caption());
+            speech.setEnabled(!DosService.running);
+            if(DosService.running) speech.setChecked(current!=null);
             ui.postDelayed(this,500);
         }
     };
@@ -58,18 +65,40 @@ public final class DosActivity extends Activity {
         label(box,"DOS LIVE · Twitch",26);
         label(box,"Только звук приложения Twitch. Без микрофона и записи на диск. Перед запуском остановите игровой захват.",16);
         status=label(box,DosService.status,20);
-        button(box,"Запустить наблюдение",this::begin);
+        speech=new CheckBox(this);
+        speech.setText("Русские субтитры · офлайн");
+        speech.setVisibility(BuildConfig.DOS_SPEECH?android.view.View.VISIBLE:android.view.View.GONE);
+        requested=state!=null && state.getBoolean("speech");
+        speech.setChecked(requested);
+        box.addView(speech);
+        button(box,"Запустить наблюдение",()->{ requested=speech.isChecked(); begin(); });
         button(box,"Открыть Arrowwoods",()->startActivity(new Intent(Intent.ACTION_VIEW,
             Uri.parse("https://www.twitch.tv/arrowwoods")).setPackage("tv.twitch.android.app")));
         button(box,"Стоп",()->{
+            voice.stop();
             stopService(new Intent(this,DosService.class));
             closeModel();
             result.setText("");
+        });
+        subtitles=label(box,"",21);
+        subtitles.setFreezesText(false);
+        voice=new DosVoice(this,text->result.setText(text));
+        button(box,"Проверить голос",()->voice.speak("Проверка голоса. Локальный режим включён."));
+        if(BuildConfig.DOS_SPEECH) button(box,"Озвучить последнюю фразу",()->{
+            DosSpeech current=DosService.speech;
+            String text=current==null?"":current.phrase();
+            if(text.isEmpty()) result.setText("Пока нет завершённой фразы");
+            else voice.speak(text);
         });
         label(box,"Модель получает только уровень и длительность тишины. Ответ на английском относится к моменту запроса.",16);
         button(box,"Выбор и проверка модели",()->startActivity(new Intent(this,LocalCoreActivity.class)));
         button(box,BuildConfig.EMBEDDED_GGUF?"Анализ · встроенная модель":"Анализ · сервер на телефоне",this::analyze);
         result=label(box,"",16);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean("speech",requested);
+        super.onSaveInstanceState(state);
     }
 
     private void begin(){
@@ -98,7 +127,7 @@ public final class DosActivity extends Activity {
         if(code!=42) return;
         if(outcome!=RESULT_OK || data==null) { result.setText("Захват отменён"); return; }
         try {
-            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data));
+            startForegroundService(new Intent(this,DosService.class).putExtra("grant",data).putExtra("speech",requested));
             result.setText("");
         } catch(RuntimeException e){ result.setText(e.toString()); }
     }
@@ -137,5 +166,5 @@ public final class DosActivity extends Activity {
     }
     @Override protected void onResume(){ super.onResume(); ui.post(refresh); }
     @Override protected void onPause(){ ui.removeCallbacks(refresh); super.onPause(); }
-    @Override protected void onDestroy(){ closeModel(); super.onDestroy(); }
+    @Override protected void onDestroy(){ voice.close(); closeModel(); super.onDestroy(); }
 }

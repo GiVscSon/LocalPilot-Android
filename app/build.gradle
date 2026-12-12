@@ -2,6 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'com.android.application' }
 
+def dosSpeech = providers.gradleProperty('dosSpeech').orElse('false').get().toBoolean()
 def bundledCatalog = providers.gradleProperty('bundleLocalModelCatalog').orElse('false').get().toBoolean()
 def bundledGguf = bundledCatalog || providers.gradleProperty('bundleLocalModel').orElse('false').get().toBoolean()
 // Opt-in single APK with GameLab, NES, and import/download-on-demand ModelLab.
@@ -60,6 +61,7 @@ android {
  // :game-lab remains an optional standalone test target for external
  // Accessibility acceptance, not a dependency for users of this APK.
  sourceSets { main {
+  java.srcDirs += [dosSpeech ? 'src/dosRu/java' : 'src/dosNone/java']
   java.srcDirs += ['../shared/src/main/java', '../game-lab/src/main/java']
   assets.srcDirs += ['../game-lab/src/main/assets', '../game-lab/build/generated/jsnes/assets']
   if (bundledGguf) assets.srcDirs += [rootProject.file('build/embedded-model-assets')]
@@ -78,6 +80,7 @@ android {
  }
  compileSdk 35
  defaultConfig {
+  buildConfigField 'boolean', 'DOS_SPEECH', dosSpeech.toString()
   applicationId 'org.localpilot.android'
   minSdk 30
   targetSdk 35
@@ -169,4 +172,10 @@ tasks.register('writeSigningProvenance') {
 tasks.named('preBuild').configure { dependsOn tasks.named('writeSigningProvenance') }
 
 // NES WebView uses a virtual HTTPS origin for packaged assets.
-dependencies { implementation 'androidx.webkit:webkit:1.18.0' }
+dependencies {
+ implementation 'androidx.webkit:webkit:1.18.0'
+ if (dosSpeech) {
+  implementation 'net.java.dev.jna:jna:5.18.1@aar'
+  implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+ }
+}

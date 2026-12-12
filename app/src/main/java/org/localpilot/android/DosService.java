@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DosService extends Service {
     static volatile String status="Готов к запуску", counters;
     static volatile boolean running;
+    static volatile DosSpeech speech;
     private final AtomicBoolean live=new AtomicBoolean();
     private final Handler main=new Handler(Looper.getMainLooper());
     private MediaProjection projection;
@@ -61,6 +62,7 @@ public final class DosService extends Service {
             record.startRecording();
             if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
                 throw new IllegalStateException("Захват не запущен");
+            if(intent.getBooleanExtra("speech",false)) speech=new DosSpeech(this);
             new Thread(this::read,"dos-meter").start();
             workerStarted=true;
         } catch(Exception error){ fail(error); }
@@ -79,6 +81,8 @@ public final class DosService extends Service {
             while(live.get()){
                 int n=record.read(pcm,0,pcm.length,AudioRecord.READ_BLOCKING);
                 if(n<=0) throw new IllegalStateException("AudioRecord "+n);
+                DosSpeech current=speech;
+                if(current!=null && live.get()) current.offer(pcm,n);
                 String previous=meter.json;
                 meter.accept(pcm,n);
                 if(previous==meter.json) continue;
@@ -97,6 +101,8 @@ public final class DosService extends Service {
 
     @Override public synchronized void onDestroy(){
         live.set(false);
+        if(speech!=null) speech.close();
+        speech=null;
         if(record!=null){
             try { record.stop(); } catch(IllegalStateException ignored) {}
             if(!workerStarted) record.release();
