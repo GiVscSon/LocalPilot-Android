@@ -42,7 +42,9 @@ class AllInOneContract(unittest.TestCase):
         self.assertIn("store.importFile",self.model)
         self.assertIn("store.download",self.model)
         self.assertIn("model-lab/src/main/java",self.gradle)
-        self.assertIn("if (bundledGguf || unifiedModelLab)",self.gradle)
+        self.assertEqual(2,self.gradle.count("if (lite || bundledGguf || unifiedModelLab)"))
+        self.assertIn("if(bundledGguf || unifiedModelLab) throw",self.gradle)
+        self.assertIn("if (bundledGguf) assets.srcDirs",self.gradle)
     def test_model_output_cannot_dispatch_game_inputs(self):
         self.assertNotIn("PilotService",self.model)
         self.assertNotIn("dispatchGesture",self.model)

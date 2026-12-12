@@ -132,6 +132,7 @@ android {
    buildTypes.debug.versionNameSuffix = bundledCatalog ? (dosSpeech ? '-dos-ru4-test' : '-offline-catalog-candidate') : '-embedded-mnn-candidate'
  }
  if(lite){
+   packaging { jniLibs { useLegacyPackaging = true } }
    if(bundledGguf || unifiedModelLab) throw new GradleException('Lite needs a separate build')
    buildTypes.debug.applicationIdSuffix = '.dev.dosru41lite'
    buildTypes.debug.versionNameSuffix = '-dos-ru41-lite'

@@ -52,6 +52,8 @@ jobs:
           mkdir -p build/dos
           javac -d build/dos app/src/main/java/org/localpilot/android/DosReply.java tools/dos/DosReplyTest.java
           java -ea -cp build/dos org.localpilot.android.DosReplyTest
+          javac -cp build/dos -d build/dos app/src/main/java/org/localpilot/android/DosDownload.java tools/dos/CheckLite.java
+          java -ea -cp build/dos org.localpilot.android.CheckLite
           ./gradlew --no-daemon --max-workers=2 -PdosLite=true :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk DOS-RU4.1-Lite.apk
           apk=DOS-RU4.1-Lite.apk

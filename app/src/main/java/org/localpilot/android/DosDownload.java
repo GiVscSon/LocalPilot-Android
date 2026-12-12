@@ -59,6 +59,7 @@ final class DosDownload {
             if(!part.renameTo(file))throw new IOException("Ошибка установки");
             return;
         }
+        if(offset==max){if(!part.delete())throw new IOException("Ошибка очистки");offset=0;}
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
         try{
             c.setConnectTimeout(20000);c.setReadTimeout(30000);
