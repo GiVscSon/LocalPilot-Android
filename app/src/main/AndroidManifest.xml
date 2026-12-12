@@ -2,7 +2,10 @@
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <queries>
+  <package android:name="tv.twitch.android.app"/>
   <package android:name="org.localpilot.gamelab"/>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
@@ -33,5 +36,7 @@
    <meta-data android:name="android.accessibilityservice" android:resource="@xml/pilot_service"/>
   </service>
   <service android:name=".JumperCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+  <activity android:name=".DosActivity" android:exported="false"/>
+  <service android:name=".DosService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
  </application>
 </manifest>
